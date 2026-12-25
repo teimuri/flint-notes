@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.setup-secrets.json
+# Your own Cloudflare account, and the key that signs releases
+cloudflare-ids.json
+wrangler.live.jsonc
+release-key.pem
+tests/e2e/out/
+.DS_Store
+*.log
+# The Mac and Android apps are kept on their author's computer
+native/
+apps/
+scripts/app-*.mjs
+tests/native/
