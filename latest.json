@@ -1,4 +1,4 @@
 {
-  "release": "{\"format\":1,\"version\":\"1.5.0\",\"sha256\":\"1e41c1ac22f71a44900c603992b7afbd997e90a100a4e6a0c65981e317394c6a\",\"size\":3552601,\"shell\":1,\"date\":\"2026-12-26\",\"notes\":[\"The Update button now updates the Mac and Android apps too, so there is nothing new to install\",\"If an update does not work on a device, the app goes back to the version before by itself\"]}",
-  "signature": "SamOG/wBQMB1/vIFy9Z/GafFZNBT7Cdx2akmFUX/TD0/ZTzICdAkgQwlDYvYJJucbFCQilPK9KCwo0c4PG3hDA=="
+  "release": "{\"format\":1,\"version\":\"1.6.0\",\"sha256\":\"573072bfa7d4323edb4d093a02da80a90696c9d7c3f3fc61d36a44ef8de69c67\",\"size\":3557689,\"shell\":1,\"date\":\"2026-12-26\",\"notes\":[\"New notes can ask for a name and a parent, and start from your template\",\"Notes can list the notes that name them as their parent, with previews\",\"The Mac and Android apps can stay unlocked until you choose Lock. This needs the 1.6 app file, installed once\"]}",
+  "signature": "pNZY1FJCFIRB+VLDpx/Z4WtaTFByeEbYh++wqFFCJbmILbDLNvrschATr8U0qwRIslDBl9EH5pl7IX218cIyWQ=="
 }
