@@ -134,10 +134,22 @@ export function canMove(id: string, folder: string | null): boolean {
   return !(entry.kind === 'folder' && folder && getIndex().isInside(folder, id));
 }
 
-export function moveEntry(id: string, folder: string | null): number {
-  const entry = getEntry(id);
-  if (!entry || !canMove(id, folder) || (getIndex().parent.get(id) ?? null) === folder) return 0;
-  return changeWithLinks([{ ...entry, folder, name: uniqueName(folder, entry.name, entry.kind, id) }]);
+export const moveEntry = (id: string, folder: string | null): number => moveEntries([id], folder);
+
+/** Moves items to a folder in one step, so links are updated once. Returns how many links changed. */
+export function moveEntries(ids: string[], folder: string | null): number {
+  const first = new Map<string, Entry>();
+  const later: string[] = [];
+  for (const id of ids) {
+    const entry = getEntry(id);
+    if (!entry || !canMove(id, folder) || (getIndex().parent.get(id) ?? null) === folder) continue;
+    const name = uniqueName(folder, entry.name, entry.kind, id);
+    // Two of them can have the same name. The second gets a new one once the first is in place.
+    if (first.has(name.toLowerCase())) later.push(id);
+    else first.set(name.toLowerCase(), { ...entry, folder, name });
+  }
+  if (!first.size) return 0;
+  return changeWithLinks([...first.values()]) + (later.length ? moveEntries(later, folder) : 0);
 }
 
 export function duplicateNote(id: string): Note | null {

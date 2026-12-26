@@ -68,6 +68,18 @@ describe('renaming and moving', () => {
     expect(body(s.id)).toBe('[[Gamma/Deep/N]]');
   });
 
+  it('moves several at once, and gives the second of two equal names a number', () => {
+    const [a, b, to] = [ops.ensureFolder('A')!, ops.ensureFolder('B')!, ops.ensureFolder('To')!];
+    const one = ops.createNote({ name: 'Plan', folder: a });
+    const two = ops.createNote({ name: 'plan', folder: b, body: 'See [[A/Plan]].' });
+    const three = ops.createNote({ name: 'Other' });
+    ops.moveEntries([one.id, two.id, three.id, to], to);
+    expect([one, two, three].map((n) => getIndex().path(n.id))).toEqual(['To/Plan', 'To/plan 1', 'To/Other']);
+    expect(getIndex().parent.get(to)).toBeNull();
+    expect(getIndex().resolve('Plan')!.id).toBe(one.id);
+    expect(body(two.id)).toMatch(/^See \[\[(To\/)?Plan\]\]\.$/);
+  });
+
   it('keeps links pointing at the same note when a rename makes a name ambiguous', () => {
     const f = ops.ensureFolder('F')!;
     const deep = ops.createNote({ name: 'Topic', folder: f });

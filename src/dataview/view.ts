@@ -37,7 +37,7 @@ export function mountView(host: HTMLElement, view: DataView, ctx: HydrateContext
   };
   const update = () => {
     const notes = trail.length > MAX_DEPTH ? [] : notesNaming(ctx.noteId, view.property);
-    const previews = notes.map((n) => previewOf(n.body, view.lines));
+    const previews = notes.map((n) => previewOf(n.body, view.lines, view.lists));
     const next = JSON.stringify(notes.map((n, i) => [n.id, n.name, previews[i]]));
     if (next === shown) return;
     shown = next;
@@ -47,7 +47,7 @@ export function mountView(host: HTMLElement, view: DataView, ctx: HydrateContext
     if (!notes.length) {
       const hint = document.createElement('p');
       hint.className = 'data-view-empty';
-      hint.textContent = `Notes with this one under "${view.property}" appear here.`;
+      hint.textContent = view.property === null ? 'Notes that link to this one appear here.' : `Notes with this one under "${view.property}" appear here.`;
       host.append(hint);
     }
   };

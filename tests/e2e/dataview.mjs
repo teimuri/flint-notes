@@ -33,9 +33,22 @@ export async function run({ browser, url }) {
     await page.keyboard.press('ControlOrMeta+e');
   });
 
-  await test('a click on a child opens it, and a click beside it does not open the code', async () => {
+  await test('a click on a child opens it, and the code opens with its button, a click beside the links, or the arrow keys', async () => {
+    const code = page.locator('.pane.is-focused .cm-content').getByText('```sub-content');
+    const heading = page.locator('.pane.is-focused .cm-line.lp-h3');
+    const closed = () => until(async () => (await code.count()) === 0, 'the code is hidden again');
+    assert.equal(await code.count(), 0);
+    await view.hover();
+    await page.locator('.pane.is-focused .lp-edit-code').click();
+    await code.waitFor();
+    assert.equal(await page.locator('.pane.is-focused .lp-edit-code').count(), 0);
+    await heading.click(); await closed();
     await view.getByText('Sound needs air.').click();
-    assert.equal(await page.locator('.pane.is-focused .cm-content').getByText('```sub-content').count(), 0);
+    await code.waitFor();
+    await heading.click(); await closed();
+    await page.keyboard.press('ArrowDown');
+    await code.waitFor();
+    await heading.click(); await closed();
     await view.locator('.data-view-title', { hasText: 'Sound' }).click();
     await until(async () => (await title.inputValue()) === 'Sound', 'the child opens');
   });
@@ -61,6 +74,37 @@ export async function run({ browser, url }) {
     await prop('Parents').getByLabel('Remove [[Light]]').click();
     await openNote(page, 'Light');
     await view.getByText('appear here').waitFor();
+  });
+
+  await test('the list of all notes that link here works too, and its code can be changed', async () => {
+    await makeNote(page, 'Older');
+    await paste(page, '# Linked\n```dataviewjs\nfor (let p of dv.pages("[[]]")) {\n    dv.header(3, p.file.link);\n    let text = await dv.io.load(p.file.path);\n    dv.paragraph(text.slice(0, 3));\n}\n```\n');
+    await makeNote(page, 'Source');
+    await paste(page, 'Points at [[Older]].');
+    await openNote(page, 'Older');
+    await view.locator('.data-view-title', { hasText: 'Source' }).waitFor();
+    assert.equal(await page.locator('.pane.is-focused .cm-content').getByText('dv.pages').count(), 0);
+    await view.first().hover();
+    await page.locator('.pane.is-focused .lp-edit-code').first().click();
+    await page.locator('.pane.is-focused .cm-content').getByText('dv.pages').waitFor();
+    await page.keyboard.type('// mine ');
+    await until(async () => (await source(page)).includes('```dataviewjs\n// mine for (let p'), 'typing starts at the first line of code');
+  });
+
+  await test('a property with one link shows the link, and its text only while it is edited', async () => {
+    await makeNote(page, 'Single');
+    await page.keyboard.press('ControlOrMeta+a');
+    await paste(page, '---\nPart of: "[[Older]]"\n---\nText.');
+    const row = prop('Part of');
+    await row.locator('.chip', { hasText: 'Older' }).waitFor();
+    assert.equal(await row.locator('.property-value input').count(), 0);
+    await page.screenshot({ path: `${OUT}/property-link.png` });
+    await row.getByLabel('Edit Part of').click();
+    await row.locator('.property-value input').fill('[[Source|the source]]'); await page.keyboard.press('Enter');
+    await row.locator('.chip', { hasText: 'the source' }).waitFor();
+    assert.match(await source(page), /Part of: "\[\[Source\|the source\]\]"/);
+    await row.locator('.chip .is-link').click();
+    await until(async () => (await title.inputValue()) === 'Source', 'the link opens');
   });
 
   await test('a phone lists them the same way', async () => {

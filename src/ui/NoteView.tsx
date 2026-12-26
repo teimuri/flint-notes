@@ -161,14 +161,15 @@ function Editor({ memoryKey, noteId, leafId, mode, editor, scroller, onReady }: 
             drop(e, v) {
               if (isForImport(e.dataTransfer)) { e.preventDefault(); importDropped(e.dataTransfer!); return true; }
               const files = [...(e.dataTransfer?.files ?? [])];
-              const entry = getEntry(e.dataTransfer?.getData(ENTRY_DND));
-              if (!files.length && (!entry || entry.kind === 'folder')) return !!entry;
+              const dragged = (e.dataTransfer?.getData(ENTRY_DND) ?? '').split(' ').flatMap((id) => getEntry(id) ?? []);
+              const links = dragged.flatMap((x) => (x.kind === 'folder' ? [] : [`${x.kind === 'file' ? '!' : ''}[[${getIndex().linkText(x)}]]`]));
+              if (!files.length && !links.length) return dragged.length > 0;
               e.preventDefault();
               const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.doc.length;
               v.dispatch({ selection: { anchor: Math.max(pos, splitFrontmatter(v.state.doc.toString())?.to ?? 0) } });
               v.focus();
               if (files.length) void attachFiles(v, files);
-              else if (entry && entry.kind !== 'folder') v.dispatch(v.state.replaceSelection(`${entry.kind === 'file' ? '!' : ''}[[${getIndex().linkText(entry)}]]`), { userEvent: 'input.drop' });
+              else v.dispatch(v.state.replaceSelection(links.join('\n')), { userEvent: 'input.drop' });
               return true;
             },
           }),

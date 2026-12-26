@@ -126,7 +126,7 @@ export function noteMenu(at: { clientX: number; clientY: number }, id: string): 
   const cmd = (name: string, label: string) => ({ label, run: () => command(name).run() });
   showMenu(at, [
     cmd('source', 'Toggle source mode'), cmd('find', 'Find and replace'), cmd('template', 'Insert template'), cmd('add-property', 'Add property'), { label: '', separator: true },
-    cmd('rename', 'Rename'), { label: 'Move to…', run: () => openDialog(<MovePicker id={id} />) }, cmd('pin', pinned ? 'Unpin' : 'Pin'), cmd('duplicate', 'Duplicate'), cmd('copy-link', 'Copy link'), { label: '', separator: true },
+    cmd('rename', 'Rename'), { label: 'Move to…', run: () => openDialog(<MovePicker ids={[id]} />) }, cmd('pin', pinned ? 'Unpin' : 'Pin'), cmd('duplicate', 'Duplicate'), cmd('copy-link', 'Copy link'), { label: '', separator: true },
     cmd('split-right', 'Split right'), cmd('split-down', 'Split down'), cmd('local-graph', 'Local graph'), { label: '', separator: true }, { ...cmd('trash-note', 'Move to Trash'), danger: true },
   ]);
 }

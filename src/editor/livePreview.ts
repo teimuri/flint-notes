@@ -2,9 +2,10 @@
  * Live Preview: shows formatted text while the document stays plain Markdown.
  * Syntax marks are hidden except around the cursor. Tables, callouts, diagrams, math and embeds are swapped for rendered blocks.
  */
+import { completionStatus } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
+import { type EditorState, type Extension, Prec, type Range, StateField } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType, keymap } from '@codemirror/view';
 import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common';
 import { readView } from '../dataview/query';
 import { calloutStyle } from '../markdown/callouts';
@@ -95,9 +96,8 @@ function buildBlocks(state: EditorState): DecorationSet {
         const text = node.getChild('CodeText');
         const source = text ? state.sliceDoc(text.from, text.to) : '';
         if (readView(lang, source)) {
-          const widget = new RenderedWidget(state.sliceDoc(from, to), 'view');
-          if (touches(state, from, to)) below(to, widget);
-          else replace(from, to, widget);
+          if (touches(state, from, to)) below(to, new RenderedWidget(state.sliceDoc(from, to), 'view', true));
+          else replace(from, to, new RenderedWidget(state.sliceDoc(from, to), 'view'));
           break;
         }
         if (lang !== 'mermaid') break;
@@ -142,6 +142,28 @@ function frontmatterOnly(state: EditorState, set: DecorationSet): DecorationSet 
   const end = splitFrontmatter(state.sliceDoc(0, 20_000))?.to ?? 0;
   return end ? set.update({ filter: (from) => from === 0, filterFrom: 0, filterTo: end }) : Decoration.none;
 }
+
+/** The arrow keys go into a rendered block next to the cursor, which shows its source. Without this they jump over it. */
+const intoBlock = (forward: boolean) => (view: EditorView): boolean => {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1 || completionStatus(state)) return false;
+  const line = state.doc.lineAt(main.head);
+  const edge = forward ? line.to : line.from;
+  if (forward ? edge === state.doc.length : edge === 0) return false;
+  // Only from the first or last row of a line that wraps.
+  const [here, end] = [view.coordsAtPos(main.head), view.coordsAtPos(edge)];
+  if (!here || !end || (forward ? end.top >= here.bottom : end.bottom <= here.top)) return false;
+  const next = forward ? edge + 1 : edge - 1;
+  let target: number | null = null;
+  state.field(blockWidgets).between(next, next, (from, to, deco) => {
+    if (from < to && (forward ? from : to) === next && !(deco.spec.widget instanceof Nothing)) target = next;
+  });
+  if (target === null) return false;
+  view.dispatch({ selection: { anchor: target }, scrollIntoView: true, userEvent: 'select' });
+  return true;
+};
+const blockKeys = Prec.high(keymap.of([{ key: 'ArrowDown', run: intoBlock(true) }, { key: 'ArrowUp', run: intoBlock(false) }]));
 
 /* ---- Inline formatting, only for the visible part of the document ---- */
 
@@ -385,5 +407,5 @@ const linkClicks = (live: boolean): Extension => EditorView.domEventHandlers({
   },
 });
 
-export const livePreview: Extension = [blockWidgets, inlinePlugin(true), linkClicks(true)];
+export const livePreview: Extension = [blockWidgets, blockKeys, inlinePlugin(true), linkClicks(true)];
 export const sourceStyling: Extension = [inlinePlugin(false), linkClicks(false)];

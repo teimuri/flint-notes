@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, CalendarClock, CheckSquare, ChevronRight, Hash, List, Plus, Text, X } from 'lucide-react';
+import { AlertTriangle, Calendar, CalendarClock, CheckSquare, ChevronRight, Hash, List, Pencil, Plus, Text, X } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { editBody } from '../editor/hub';
 import { type Property, type PropertyType, type PropertyValue, readProperties, removeProperty, renameProperty, setProperty } from '../markdown/properties';
@@ -73,20 +73,30 @@ function ValueEditor({ note, property: p, onChange }: { note: Note; property: Pr
   if (p.type === 'checkbox') return <input type="checkbox" className="task-box" aria-label={p.key} checked={p.value === true} onChange={(e) => onChange(e.target.checked)} />;
   if (p.type === 'date' || p.type === 'datetime') return <input type={p.type === 'date' ? 'date' : 'datetime-local'} aria-label={p.key} value={String(p.value ?? '')} onChange={(e) => onChange(e.target.value)} />;
   if (p.type === 'list') return <Chips note={note} name={p.key} values={p.value as string[]} onChange={onChange} />;
-  const link = WIKI.exec(String(p.value));
+  if (p.type === 'text' && WIKI.test(String(p.value))) return <LinkValue note={note} name={p.key} value={String(p.value)} onChange={onChange} />;
+  return <LazyInput label={p.key} type={p.type === 'number' ? 'number' : 'text'} value={String(p.value ?? '')} onSave={(v) => onChange(p.type === 'number' ? (v === '' ? null : Number(v)) : v)} />;
+}
+
+/** A single link: shown as a link, and as text only while it is edited. */
+function LinkValue({ note, name, value, onChange }: { note: Note; name: string; value: string; onChange: (v: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) return <LazyInput label={name} type="text" value={value} autoFocus onSave={onChange} onDone={() => setEditing(false)} />;
+  const link = WIKI.exec(value)!;
   return (
-    <>
-      <LazyInput label={p.key} type={p.type === 'number' ? 'number' : 'text'} value={String(p.value ?? '')} onSave={(v) => onChange(p.type === 'number' ? (v === '' ? null : Number(v)) : v)} />
-      {link && <button className="chip is-link" onClick={(e) => ws.openLink(link[1]!, note.id, ws.eventOptions(e))}>{link[2] ?? link[1]}</button>}
-    </>
+    <div className="chips">
+      <span className="chip">
+        <button className="is-link" onClick={(e) => ws.openLink(link[1]!, note.id, ws.eventOptions(e))}>{link[2] ?? link[1]}</button>
+        <button className="chip-remove" title="Edit" aria-label={`Edit ${name}`} onClick={() => setEditing(true)}><Pencil size={11} /></button>
+      </span>
+    </div>
   );
 }
 
 /** Saves on leaving the field rather than on every key. */
-function LazyInput({ label, type, value, onSave }: { label: string; type: string; value: string; onSave: (v: string) => void }) {
+function LazyInput({ label, type, value, autoFocus, onSave, onDone }: { label: string; type: string; value: string; autoFocus?: boolean; onSave: (v: string) => void; onDone?: () => void }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
-  return <input type={type} step="any" aria-label={label} value={text} placeholder="Empty" onChange={(e) => setText(e.target.value)} onBlur={() => { if (text !== value) onSave(text); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
+  return <input type={type} step="any" aria-label={label} value={text} placeholder="Empty" autoFocus={autoFocus} onChange={(e) => setText(e.target.value)} onBlur={() => { if (text !== value) onSave(text); onDone?.(); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
 }
 
 function Chips({ note, name, values, onChange }: { note: Note; name: string; values: string[]; onChange: (v: string[]) => void }) {

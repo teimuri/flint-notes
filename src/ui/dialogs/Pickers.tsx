@@ -4,7 +4,7 @@ import { templateNotes } from '../../templates/templates';
 import { useIndex } from '../../vault/linkIndex';
 import { canMove, cleanName, createFolder } from '../../vault/ops';
 import { getSettings } from '../../vault/store';
-import { COMMANDS, applyTemplateTo, keyLabel, move, newNote } from '../actions';
+import { COMMANDS, applyTemplateTo, keyLabel, moveAll, newNote } from '../actions';
 import * as ws from '../workspace';
 import { type Choice, Picker } from './Picker';
 
@@ -40,12 +40,13 @@ export function TemplatePicker({ noteId }: { noteId: string }) {
   return <Picker title="Insert template" placeholder="Choose a template" choices={choices} empty={`No templates yet. Notes in the "${getSettings().templateFolder}" folder appear here.`} />;
 }
 
-export function MovePicker({ id }: { id: string }) {
+export function MovePicker({ ids, onMoved }: { ids: string[]; onMoved?: () => void }) {
   const index = useIndex();
+  const go = (folder: string | null) => { moveAll(ids, folder); onMoved?.(); };
   const choices: Choice[] = [
-    { id: 'root', label: 'Top level', run: () => move(id, null) },
-    ...index.folders.filter((f) => canMove(id, f.id)).map((f): Choice => ({ id: f.id, label: index.path(f.id), run: () => move(id, f.id) })).sort((a, b) => a.label.localeCompare(b.label)),
+    { id: 'root', label: 'Top level', run: () => go(null) },
+    ...index.folders.filter((f) => ids.every((id) => canMove(id, f.id))).map((f): Choice => ({ id: f.id, label: index.path(f.id), run: () => go(f.id) })).sort((a, b) => a.label.localeCompare(b.label)),
   ];
-  const create = (q: string): Choice | null => (cleanName(q) && !index.findFolder(q) ? { id: 'create', label: `New folder "${cleanName(q)}"`, run: () => move(id, createFolder(q, null).id) } : null);
+  const create = (q: string): Choice | null => (cleanName(q) && !index.findFolder(q) ? { id: 'create', label: `New folder "${cleanName(q)}"`, run: () => go(createFolder(q, null).id) } : null);
   return <Picker title="Move to folder" placeholder="Choose a folder" choices={choices} extra={create} empty="No matching folders" />;
 }

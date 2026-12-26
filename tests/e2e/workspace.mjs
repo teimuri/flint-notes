@@ -147,6 +147,61 @@ export async function run({ browser, url }) {
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 
+  await test('several files can be selected, then moved, dragged and deleted together', async () => {
+    const file = (name) => left.locator('.tree-row').filter({ has: page.getByText(name, { exact: true }) });
+    const chosen = async () => (await left.locator('.tree-row.is-selected').allInnerTexts()).map((t) => t.trim()).join();
+    const bar = left.getByRole('toolbar', { name: 'Selected items' });
+    const inSpace = async () => (await left.locator('.tree-row[aria-level="2"]').allInnerTexts()).map((t) => t.trim()).join();
+    await left.getByRole('button', { name: 'Collapse all folders' }).click();
+    await file('Star 1').click();
+    await until(async () => /Star 1/.test(await page.locator('.crumbs').first().innerText()), 'a plain click still opens a note');
+    const tabs = await page.locator('.tab').count();
+    await file('Star 3').click({ modifiers: ['ControlOrMeta'] });
+    assert.equal(await chosen(), 'Star 1,Star 3');
+    await file('Star 5').click({ modifiers: ['Shift'] });
+    assert.equal(await chosen(), 'Star 3,Star 4,Star 5');
+    await file('Star 4').click({ modifiers: ['ControlOrMeta'] });
+    assert.equal(await chosen(), 'Star 3,Star 5');
+    assert.equal(await page.locator('.tab').count(), tabs, 'selecting opens nothing');
+    await bar.getByText('2 selected').waitFor();
+    await page.screenshot({ path: `${OUT}/selection.png` });
+    await page.keyboard.press('Escape');
+    assert.equal(await chosen(), ''); assert.equal(await bar.count(), 0);
+    // Move with the menu, then take it back.
+    await file('Star 3').click({ modifiers: ['ControlOrMeta'] }); await file('Star 1').click({ modifiers: ['ControlOrMeta'] });
+    await file('Star 5').click({ modifiers: ['ControlOrMeta'] });
+    assert.equal(await chosen(), 'Star 3,Star 5');
+    await file('Star 5').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move 2 items to…' }).click();
+    await page.getByPlaceholder('Choose a folder').fill('Space'); await page.keyboard.press('Enter');
+    await page.getByText('Moved 2 items to "Space"').waitFor();
+    assert.equal(await bar.count(), 0);
+    await file('Space').click();
+    await until(async () => (await inSpace()) === 'Star 3,Star 5,Sun', 'both are in the folder');
+    await page.getByRole('button', { name: 'Undo' }).last().click();
+    await until(async () => (await inSpace()) === 'Sun', 'both are back');
+    // Drag two of them onto the folder.
+    await file('Star 5').click({ modifiers: ['ControlOrMeta'] }); await file('Star 6').click({ modifiers: ['ControlOrMeta'] });
+    if ((await chosen()).includes('Star 1')) await file('Star 1').click({ modifiers: ['ControlOrMeta'] });
+    assert.equal(await chosen(), 'Star 5,Star 6');
+    await file('Star 6').dragTo(file('Space'));
+    await until(async () => (await inSpace()) === 'Star 5,Star 6,Sun', 'both were dragged');
+    // Delete with the keyboard, then take it back.
+    await file('Star 5').click({ modifiers: ['ControlOrMeta'] }); await file('Star 6').click({ modifiers: ['Shift'] });
+    if ((await chosen()).includes('Star 1')) await file('Star 1').click({ modifiers: ['ControlOrMeta'] });
+    await page.keyboard.press('Delete');
+    await page.getByText('Moved 2 items to the Trash').waitFor();
+    await until(async () => (await inSpace()) === 'Sun', 'both are gone');
+    await page.getByRole('button', { name: 'Undo' }).last().click();
+    await until(async () => (await inSpace()) === 'Star 5,Star 6,Sun', 'both are restored');
+    // Without a keyboard: "Select" in the menu, then plain clicks.
+    await file('Star 5').click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Select', exact: true }).click();
+    await file('Star 6').click();
+    assert.equal(await chosen(), 'Star 5,Star 6');
+    await bar.getByRole('button', { name: 'Clear the selection' }).click();
+    assert.equal(await chosen(), '');
+  });
+
   await test('settings change the look and report storage', async () => {
     await page.keyboard.press('ControlOrMeta+,');
     await page.getByRole('button', { name: 'Appearance' }).click();

@@ -1,4 +1,4 @@
-.data-view { cursor: default; margin: 0 0 1em; }
+.data-view { margin: 0 0 1em; }
 .data-view article { padding: 10px 0 12px; border-bottom: 1px solid var(--border); }
 .data-view article:first-child { padding-top: 2px; }
 .data-view-title { display: inline-block; font-size: 1.12em; font-weight: 640; line-height: 1.35; cursor: pointer; overflow-wrap: anywhere; }
@@ -7,3 +7,9 @@
 .data-view .markdown > :last-child { margin-bottom: 0; }
 .data-view .is-empty, .data-view-empty { color: var(--text-faint); font-size: .92em; }
 .data-view-empty { margin: 0; }
+.lp-view { position: relative; cursor: text; }
+.lp-edit-code { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 28px; height: 26px; border-radius: 5px; color: var(--text-faint); opacity: 0; }
+.lp-view:hover .lp-edit-code, .lp-edit-code:focus-visible { opacity: 1; }
+.lp-edit-code:hover { color: var(--text); background: var(--bg-hover); }
+.lp-view > .data-view > :first-child { padding-right: 34px; }
+@media (hover: none) { .lp-edit-code { opacity: 1; width: 36px; height: 34px; } }

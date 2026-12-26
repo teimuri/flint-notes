@@ -114,7 +114,39 @@ export function move(id: string, folder: string | null): void {
   const links = ops.moveEntry(id, folder);
   if (links) toast(`Updated ${links} ${links === 1 ? 'link' : 'links'}`);
 }
-export function trash(id: string): void {
+/** Moves several items, with one Undo for all of them. */
+export function moveAll(ids: string[], folder: string | null): void {
+  if (ids.length === 1) { move(ids[0]!, folder); return; }
+  commitAll();
+  const place = (id: string) => ({ id, folder: getIndex().parent.get(id) ?? null, name: getEntry(id)?.name ?? '' });
+  const before = ids.map(place).filter((p) => p.folder !== folder && ops.canMove(p.id, folder));
+  if (!before.length) return;
+  ops.moveEntries(before.map((p) => p.id), folder);
+  const given = new Map(before.map((p) => [p.id, getEntry(p.id)?.name]));
+  const undo = () => {
+    commitAll();
+    for (const from of new Set(before.map((p) => p.folder))) ops.moveEntries(before.filter((p) => p.folder === from).map((p) => p.id), from);
+    // A name that was taken in the new folder got a number, which goes away again.
+    for (const p of before) if (getEntry(p.id)?.name === given.get(p.id)) ops.renameEntry(p.id, p.name);
+  };
+  toast(`Moved ${count(before.length)} to ${folder ? `"${getEntry(folder)?.name}"` : 'the top level'}`, { action: { label: 'Undo', run: undo } });
+}
+const count = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
+/** Moves several items to the Trash, with one Undo for all of them. */
+export function trashAll(ids: string[], done?: () => void): void {
+  if (ids.length === 1) { trash(ids[0]!, done); return; }
+  const inside = ids.reduce((n, id) => n + (getEntry(id)?.kind === 'folder' ? ops.descendants(getIndex(), id).length : 0), 0);
+  const go = () => {
+    commitAll();
+    for (const id of ids) ops.trashEntry(id);
+    ws.closeMissing();
+    done?.();
+    toast(`Moved ${count(ids.length)} to the Trash`, { action: { label: 'Undo', run: () => ids.forEach(restore) } });
+  };
+  if (inside) openDialog(<ConfirmDialog title={`Move ${count(ids.length)} to the Trash?`} body={`The ${inside === 1 ? 'item' : `${inside} items`} inside the selected folders will move too. You can restore everything for 30 days.`} action="Move to Trash" danger onConfirm={go} />);
+  else go();
+}
+export function trash(id: string, done?: () => void): void {
   const entry = getEntry(id);
   if (!entry) return;
   const inside = entry.kind === 'folder' ? ops.descendants(getIndex(), id).length : 0;
@@ -122,12 +154,13 @@ export function trash(id: string): void {
     commitAll();
     ops.trashEntry(id);
     ws.closeMissing();
+    done?.();
     toast(`Moved "${entry.name}" to the Trash`, { action: { label: 'Undo', run: () => restore(id) } });
   };
   if (inside) openDialog(<ConfirmDialog title={`Move "${entry.name}" to the Trash?`} body={`The ${inside === 1 ? 'item' : `${inside} items`} inside it will move too. You can restore everything for 30 days.`} action="Move to Trash" danger onConfirm={go} />);
   else go();
 }
-export function restore(id: string): void { ops.restoreEntry(id, ops.trashedEntries(allEntries())); }
+export function restore(id: string): void { ops.restoreEntry(id, allEntries()); }
 export const allEntries = (): Entry[] => [...getIndex().entries.values()].filter((e): e is Entry => e.kind !== 'config');
 
 export function copyText(text: string, what: string): void {
@@ -196,7 +229,7 @@ export const COMMANDS: AppCommand[] = [
   { id: 'back', name: 'Go back', keys: 'Mod+Alt+ArrowLeft', run: () => ws.navigate(-1) },
   { id: 'forward', name: 'Go forward', keys: 'Mod+Alt+ArrowRight', run: () => ws.navigate(1) },
   { id: 'rename', name: 'Rename this note', keys: 'F2', run: onNote((id) => useUi.setState({ renaming: `title:${id}` })), needsNote: true },
-  { id: 'move', name: 'Move this note to a folder', run: onNote((id) => openDialog(<MovePicker id={id} />)), needsNote: true },
+  { id: 'move', name: 'Move this note to a folder', run: onNote((id) => openDialog(<MovePicker ids={[id]} />)), needsNote: true },
   { id: 'pin', name: 'Pin or unpin this note', run: onNote((id) => { ops.togglePin(id); toast(getSettings().pinned.includes(id) ? 'Pinned' : 'Unpinned'); }), needsNote: true },
   { id: 'duplicate', name: 'Duplicate this note', run: onNote((id) => { commitAll(); const n = ops.duplicateNote(id); if (n) ws.openEntry(n.id); }), needsNote: true },
   { id: 'copy-link', name: 'Copy link to this note', run: onNote((id) => copyText(`[[${getIndex().linkText(getEntry(id) as Note)}]]`, 'Link')), needsNote: true },

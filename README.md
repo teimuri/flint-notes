@@ -65,9 +65,9 @@ Notes in your Templates folder can be inserted into any note, and one of them ca
 | `{{parent}}` | A link to the parent. Flint asks for a name and a parent when the template contains this |
 | `{{date}}`, `{{date:YYYY-MM-DD}}`, `{{time}}` | The date or time, in the form you choose |
 
-A `sub-content` code block lists the notes that name this one in their `Parents` property, with the first lines of each. A note that only links to this one is not listed.
+A `sub-content` code block lists the notes that name this one in their `Parents` property, with the first lines of each. A note that only links to this one is not listed. To change the block, click beside its links or press the `</>` button.
 
-Templates from Obsidian keep working for these uses: Flint translates the common Templater commands for title, date and parent, and recognises a `dataviewjs` block that lists the notes with this one as their parent. It never runs code from a note. Other scripts stay visible as code. Bring in the original file with Import, or drop it on Flint: copying the text from Obsidian's Reading view loses the quotes and code marks, and Flint says so in Settings.
+Templates from Obsidian keep working for these uses: Flint translates the common Templater commands for title, date and parent, and recognises a `dataviewjs` block that lists the notes with this one as their parent, or all notes that link to it. It never runs code from a note. Other scripts stay visible as code. Bring in the original file with Import, or drop it on Flint: copying the text from Obsidian's Reading view loses the quotes and code marks, and Flint says so in Settings.
 
 ## How it protects your notes
 
