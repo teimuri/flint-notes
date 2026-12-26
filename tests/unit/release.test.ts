@@ -46,16 +46,39 @@ describe('updates', () => {
     await expect(file('/missing.js')).rejects.toThrow('incomplete');
   });
   it('tells what a new version is for', () => {
-    const app = { version: '1.5.0', shell: 1, failed: '' }; const next = { version: '1.6.0', shell: 1 };
-    expect(compare(next, '1.5.0', null)).toEqual({ server: true, app: false, appRemark: '' });
-    expect(compare(next, '1.5.0', app)).toEqual({ server: true, app: true, appRemark: '' });
-    expect(compare(next, '1.6.0', app)).toEqual({ server: false, app: true, appRemark: '' });
-    expect(compare(next, '1.6.0', { ...app, version: '1.6.0' })).toEqual({ server: false, app: false, appRemark: '' });
-    expect(compare(next, '', { ...app, version: '1.7.0' })).toEqual({ server: true, app: false, appRemark: '' });
+    const app = { kind: 'mac', version: '1.5.0', shell: 1, failed: '', outer: '', fixed: '' } as const; const next = { version: '1.6.0', shell: 1 };
+    const none = { server: false, app: false, whole: false, appRemark: '' };
+    expect(compare(next, '1.5.0', null)).toEqual({ ...none, server: true });
+    expect(compare(next, '1.5.0', app)).toEqual({ ...none, server: true, app: true });
+    expect(compare(next, '1.6.0', app)).toEqual({ ...none, app: true });
+    expect(compare(next, '1.6.0', { ...app, version: '1.6.0' })).toEqual(none);
+    expect(compare(next, '', { ...app, version: '1.7.0' })).toEqual({ ...none, server: true });
     for (const [release, mine, says] of [[{ ...next, shell: 2 }, app, 'needs a newer app'], [{ version: '1.6.0' }, app, 'needs a newer app'], [next, { ...app, failed: '1.6.0' }, 'did not work on this device']] as const) {
       const found = compare(release, '1.5.0', mine); expect(found).toMatchObject({ server: true, app: false }); expect(found.appRemark).toContain(says);
     }
     expect(compare({ version: '1.6.1', shell: 1 }, '1.6.0', { ...app, failed: '1.6.0' }).app).toBe(true);
+  });
+  it('replaces the whole app only when the part around the interface has changed', () => {
+    const app = { kind: 'mac', version: '1.8.0', shell: 3, failed: '', outer: '1.7.0', fixed: '' } as const;
+    const next = (since: string, more = {}) => ({ version: '1.9.0', shell: 1, apps: { mac: { version: '1.9.0', since } }, ...more });
+    const none = { server: false, app: false, whole: false, appRemark: '' };
+    expect(compare(next('1.7.0'), '1.9.0', app)).toEqual({ ...none, app: true });
+    expect(compare(next('1.8.0'), '1.9.0', app)).toEqual({ ...none, app: true, whole: true });
+    expect(compare(next('1.8.0'), '1.8.0', app)).toEqual({ ...none, server: true, app: true, whole: true });
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, kind: 'android' })).toEqual({ ...none, app: true }); // only the Mac app has changed
+    expect(compare(next('1.9.0', { shell: 4 }), '1.9.0', app)).toEqual({ ...none, app: true, whole: true }); // the new app brings what it needs
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, version: '1.9.0' })).toEqual({ ...none, app: true, whole: true }); // the interface is new already
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, version: '1.9.0', outer: '1.9.0' })).toEqual(none);
+    // Where it cannot replace itself, it says why and still shows the new interface.
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, fixed: 'why' })).toEqual({ ...none, app: true, appRemark: 'why' });
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, version: '1.9.0', fixed: 'why' })).toEqual({ ...none, appRemark: 'why' });
+    // One that failed is not offered twice, but the next version is.
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, failed: '1.9.0' })).toMatchObject({ app: false, whole: false });
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, failed: '1.8.0' })).toMatchObject({ app: true, whole: true });
+    expect(compare({ ...next('1.8.0'), apps: { mac: { version: '1.8.5', since: '1.8.0' } } }, '1.9.0', { ...app, failed: '1.8.5' })).toEqual({ ...none, app: true });
+    expect(compare({ version: '1.9.0', shell: 4 }, '1.9.0', app).appRemark).toContain('needs a newer app');
+    // Apps from before 1.7 cannot replace themselves.
+    expect(compare(next('1.8.0'), '1.9.0', { ...app, shell: 2, outer: '' })).toEqual({ ...none, app: true });
   });
   it('gives the build scripts the same settings', () => { expect(releaseSettings).toEqual({ RELEASES, RELEASE_KEY, SHELL, NEEDS_SHELL }); });
   it('refuses a release that was changed, or signed by someone else', async () => {

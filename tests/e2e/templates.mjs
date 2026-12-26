@@ -96,7 +96,8 @@ export async function run({ browser, url }) {
 
   await test('inserting the template into an untitled note asks the same', async () => {
     await runCommand('Move this note'); // leaves the note where it is, and checks the pickers still work
-    await page.keyboard.press('Escape');
+    const folders = page.getByPlaceholder('Choose a folder'); await folders.waitFor();
+    await page.keyboard.press('Escape'); await folders.waitFor({ state: 'detached' });
     await fileSettings(page);
     const setting = noteTemplate(page);
     await setting.fill(''); await setting.press('Enter');

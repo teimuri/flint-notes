@@ -1,6 +1,7 @@
 /**
  * Publishes a new version of the server, the web version and what the apps show. Every copy of Flint then offers it under Settings > Connection.
  *   npm run release -- 1.5.1 "What is new" "Something else that is new"
+ * The Mac and Android apps come along if their code is on this computer. Otherwise the release names the ones from before.
  * The code goes to the main branch. The finished package goes to a tag, web-1.5.1, and the signed note about it to the release branch.
  */
 import { spawnSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildInterface, packRelease, releaseSettings, version as current } from './apps.mjs';
+import { buildInterface, describeApp, packRelease, releaseSettings, sourceOf, version as current } from './apps.mjs';
 import { bold, readIds, step, stop } from './cloudflare.mjs';
 
 const KEY = 'release-key.pem';
@@ -37,7 +38,11 @@ if (/refs\/heads\/main$/m.test(remote)) {
   git(['fetch', '--quiet', 'origin', 'main']);
   if (git(['merge-base', '--is-ancestor', 'FETCH_HEAD', 'HEAD'], { optional: true }) === '' && git(['rev-list', '--count', 'HEAD..FETCH_HEAD']) !== '0') stop('GitHub has changes that this folder does not. Run "git pull" first.');
 }
-if (version !== current && spawnSync('npm', ['version', version, '--no-git-tag-version'], { stdio: 'ignore' }).status !== 0) stop('The version in package.json could not be changed.');
+if (version !== current) {
+  if (spawnSync('npm', ['version', version, '--no-git-tag-version'], { stdio: 'ignore' }).status !== 0) stop('The version in package.json could not be changed.');
+  // The other scripts have read the old version already, so this starts over with the new one.
+  process.exit(spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit' }).status ?? 1);
+}
 for (const [what, args] of [['Types', ['run', '-s', 'typecheck']], ['Tests', ['test', '--', '--reporter=dot']]]) {
   const r = spawnSync('npm', args, { encoding: 'utf8' });
   if (r.status !== 0) stop(`${what} did not pass, so nothing was published:\n${(r.stdout + r.stderr).slice(-3000)}`);
@@ -56,14 +61,32 @@ function checkFiles(what, files) {
   for (const [name, data] of files) if (list.some((s) => data.includes(s))) stop(`${name} in ${what} contains something private. Nothing was published.`);
 }
 
+const before = /^(\w+)\trefs\/heads\/release$/m.exec(remote)?.[1];
 const dir = mkdtempSync(join(tmpdir(), 'flint-release-'));
 try {
   step('2. Package');
   buildInterface(join(dir, 'web'));
-  const { zip, latest } = packRelease(join(dir, 'web'), { version, notes, date: new Date().toISOString().slice(0, 10) }, privateKey);
   const { unzipSync } = await import('fflate');
-  checkFiles('the package', Object.entries(unzipSync(zip)).map(([name, data]) => [name, Buffer.from(data)]));
-  writeFileSync(join(dir, 'flint-web.zip'), zip); writeFileSync(join(dir, 'latest.json'), latest);
+  const inside = (zip) => Object.entries(unzipSync(zip)).map(([name, data]) => [name, Buffer.from(data)]);
+  const files = {}; const apps = {};
+  if (before) {
+    git(['fetch', '--quiet', 'origin', 'release']);
+    Object.assign(apps, JSON.parse(JSON.parse(git(['show', `${before}:latest.json`])).release).apps);
+  }
+  for (const [kind, name, file] of [['mac', 'Mac', 'Flint-mac.zip'], ['android', 'Android', 'Flint.apk']]) {
+    if (!existsSync(join('scripts', `app-${kind}.mjs`))) continue;
+    const { sources, forRelease } = await import(`./app-${kind}.mjs`);
+    const source = sourceOf(sources);
+    const since = apps[kind]?.source === source ? apps[kind].since : version;
+    files[file] = forRelease(join(dir, 'web'));
+    checkFiles(`the ${name} app`, inside(files[file]));
+    apps[kind] = describeApp(version, files[file], source, since);
+    console.log(`  ${name} app, ${(files[file].length / 1e6).toFixed(1)} MB. ${since === version ? 'It replaces the ones people have.' : `Apps since ${since} only need the new interface.`}`);
+  }
+  const { zip, latest } = packRelease(join(dir, 'web'), { version, notes, date: new Date().toISOString().slice(0, 10), apps }, privateKey);
+  checkFiles('the package', inside(zip));
+  Object.assign(files, { 'flint-web.zip': zip, 'latest.json': latest });
+  for (const [name, data] of Object.entries(files)) writeFileSync(join(dir, name), data);
   console.log(`  ${(zip.length / 1e6).toFixed(1)} MB, signed`);
 
   step('3. Code');
@@ -73,10 +96,8 @@ try {
   git(['push', '--quiet', 'origin', 'main']);
 
   step('4. Release');
-  const before = /^(\w+)\trefs\/heads\/release$/m.exec(remote)?.[1];
-  if (before) git(['fetch', '--quiet', 'origin', 'release']);
   const blob = (file) => git(['hash-object', '-w', join(dir, file)]);
-  const tree = git(['mktree'], { input: ['flint-web.zip', 'latest.json'].map((f) => `100644 blob ${blob(f)}\t${f}\n`).join('') });
+  const tree = git(['mktree'], { input: Object.keys(files).sort().map((f) => `100644 blob ${blob(f)}\t${f}\n`).join('') });
   const commit = git(['commit-tree', tree, ...(before ? ['-p', before] : []), '-m', `Flint ${version}`]);
   // The package first, so that no copy of Flint hears of a version it cannot get yet.
   git(['push', '--quiet', 'origin', `${commit}:refs/tags/web-${version}`]);
@@ -87,6 +108,7 @@ try {
   const sum = (data) => createHash('sha256').update(data).digest('hex');
   let there = false;
   for (let i = 0; i < 10 && !there; i++) { if (i) await new Promise((r) => setTimeout(r, 3000)); const got = await get(`web-${version}/flint-web.zip`); there = !!got && sum(got) === sum(zip); }
+  for (const name of Object.keys(files).filter((f) => f.startsWith('Flint'))) { const got = await get(`web-${version}/${name}`); there &&= !!got && sum(got) === sum(files[name]); }
   if (!there) stop(`Everything was sent, but ${RELEASES}/web-${version}/flint-web.zip cannot be read yet. Is the repository public?`);
   const shown = (await get('release/latest.json'))?.toString() === latest;
   console.log(`\n${bold(`Flint ${version} is published.`)} ${shown ? 'Everyone can install it now.' : 'GitHub shows it to everyone within about 5 minutes.'}`);

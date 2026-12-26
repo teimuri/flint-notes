@@ -6,7 +6,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { fileHash, packRelease, version } from '../scripts/apps.mjs';
+import { describeApp, fileHash, packRelease, version } from '../scripts/apps.mjs';
 import { FakeCloudflare } from './fakeCloudflare.mjs';
 
 export { KEY } from './fakeCloudflare.mjs';
@@ -36,8 +36,8 @@ export async function startReleases(dir) {
   const port = await listen(server);
   return {
     port, asked, files, state, origin: `http://127.0.0.1:${port}`, base: `http://127.0.0.1:${port}/teimuri/flint-notes`,
-    /** `shell` is what the release needs from an app. A `broken` one shows nothing. */
-    publish(v, notes = ['Something new'], { shell, broken = false } = {}) {
+    /** `shell` is what the release needs from an app. A `broken` one shows nothing. `app` makes the file of a new Mac or Android app from a folder with the interface. */
+    publish(v, notes = ['Something new'], { shell, broken = false, kind, app } = {}) {
       const work = mkdtempSync(join(tmpdir(), 'flint-release-'));
       try {
         cpSync(dir, work, { recursive: true });
@@ -59,7 +59,9 @@ export async function startReleases(dir) {
         }
         if (!named) throw new Error('the interface does not say its version');
         writeFileSync(join(work, 'server/setup.json'), JSON.stringify(setup));
-        const { zip, latest } = packRelease(work, { version: v, notes, date: '2026-12-26', shell }, testKey().privateKey);
+        const name = kind === 'mac' ? 'Flint-mac.zip' : 'Flint.apk';
+        if (app) files.set(`web-${v}/${name}`, app(work, v));
+        const { zip, latest } = packRelease(work, { version: v, notes, date: '2026-12-26', shell, apps: app && { [kind]: describeApp(v, files.get(`web-${v}/${name}`)) } }, testKey().privateKey);
         files.set(`web-${v}/flint-web.zip`, Buffer.from(zip)); files.set('release/latest.json', latest);
       } finally { rmSync(work, { recursive: true, force: true }); }
     },

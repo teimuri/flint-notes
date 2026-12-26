@@ -83,12 +83,25 @@ export function describeServer(files, headers) {
   };
 }
 
+/**
+ * What a release says about the Mac or Android app that comes with it. `source` stands for the code around the interface, and `since` is the first version with that code.
+ * Apps from before `since` replace themselves. Newer ones only need the new interface.
+ */
+export const describeApp = (v, file, source = '', since = v) => ({ version: v, since, sha256: createHash('sha256').update(file).digest('hex'), size: file.length, source });
+
+/** Changes when one of these files does, or something from shared/release.ts that is built into the apps. */
+export function sourceOf(paths) {
+  const sum = createHash('sha256').update(JSON.stringify(releaseSettings));
+  for (const path of paths) for (const file of statSync(path).isDirectory() ? listFiles(path).sort() : [path]) if (!file.endsWith('.DS_Store')) sum.update(file).update(readFileSync(file));
+  return sum.digest('hex').slice(0, 16);
+}
+
 /** Turns a folder from buildInterface into a release: one zip, and a signed note that says what is in it. src/lib/release.ts reads both. */
-export function packRelease(dir, { version: v, notes, date, shell = releaseSettings.NEEDS_SHELL }, privateKey) {
+export function packRelease(dir, { version: v, notes, date, shell = releaseSettings.NEEDS_SHELL, apps }, privateKey) {
   const files = Object.fromEntries(listFiles(dir).map((f) => [relative(dir, f), readFileSync(f)]).sort(([a], [b]) => (a < b ? -1 : 1)));
   // A fixed date, so the same files always give the same zip.
   const zip = zipSync(files, { level: 9, mtime: new Date(2026, 0, 1) });
-  const release = JSON.stringify({ format: 1, version: v, sha256: createHash('sha256').update(zip).digest('hex'), size: zip.length, shell, date, notes });
+  const release = JSON.stringify({ format: 1, version: v, sha256: createHash('sha256').update(zip).digest('hex'), size: zip.length, shell, apps, date, notes });
   const signature = sign('sha256', Buffer.from(release), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64');
   return { zip, latest: `${JSON.stringify({ release, signature }, null, 2)}\n` };
 }

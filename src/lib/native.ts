@@ -22,6 +22,10 @@ const fact = (name: string): string => (native && document.querySelector<HTMLMet
 export const serverAddress = fact('server');
 /** What this app can do, see SHELL in shared/release.ts. */
 export const shell = Number(fact('shell'));
+/** The version of the app itself, which can be older than the interface it shows. Known since 1.7. */
+export const appVersion = fact('app');
+/** Why this app cannot replace itself where it is now, or nothing. */
+export const appFixed = fact('fixed');
 /** A version that did not work on this device, so the app went back to the one before. */
 export const failedVersion = fact('failed');
 
@@ -49,6 +53,12 @@ export async function useServer(url: string): Promise<void> {
 /** Hands a signed version to the app, which checks it and shows it after a restart. */
 export async function installHere(signed: string, zip: Uint8Array): Promise<void> {
   const problem = await ask<string>('install', { signed, zip: base64(zip) });
+  if (problem !== '') throw new Error(problem ?? 'This app cannot install the update.');
+}
+
+/** Lets the app download and check a whole new app from a signed release. It takes its place after a restart. */
+export async function replaceApp(signed: string): Promise<void> {
+  const problem = await ask<string>('replace', { signed });
   if (problem !== '') throw new Error(problem ?? 'This app cannot install the update.');
 }
 

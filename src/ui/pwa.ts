@@ -9,7 +9,12 @@ export async function install(): Promise<void> { await prompt?.prompt(); prompt 
 
 /** Loads the version of Flint that is on the server now, or in the apps the one that was just installed. */
 export async function restart(): Promise<void> {
-  if (native) { await ask('restart'); return; }
+  if (native) {
+    // It answers with a problem if a new app could not take its place. Otherwise it starts over, or stops.
+    const problem = await ask<string>('restart');
+    if (problem) throw new Error(problem);
+    return;
+  }
   const reg = await navigator.serviceWorker.getRegistration();
   await reg?.update().catch(() => {});
   const worker = reg?.waiting ?? reg?.installing;

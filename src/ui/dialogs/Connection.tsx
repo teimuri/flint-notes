@@ -98,19 +98,24 @@ function UpdateDialog({ offer, onDone }: { offer: Offer; onDone: () => void }) {
   };
   const update = (key: string) => submit(async () => {
     setStep(null);
-    const opened = await offer.open();
-    if (!serverDone) await updateServer(key, opened);
-    if (offer.app) await opened.install();
+    const opened = !serverDone || !offer.whole ? await offer.open() : null;
+    if (!serverDone) await updateServer(key, opened!);
+    if (offer.whole) await offer.replace();
+    else if (offer.app) await opened!.install();
     setFinished(true); done(); onDone();
   });
   const what = offer.server ? (offer.app ? 'your server, the web version and this app' : 'your server and the web version') : 'this app';
+  const restartNow = () => submit(async () => { commitAll(); await flush().catch(() => {}); await restart(); });
   if (finished) {
     const restarts = !native || offer.app;
+    const closes = native === 'android' && offer.whole;
     return (
-      <Dialog title="Update finished" className="dialog-small">
-        <p>{offer.server ? `Version ${offer.version} is on ${what}.` : `Version ${offer.version} is ready.`} Your notes were not touched.</p>
-        {restarts && <p className="muted">Flint restarts to show the new version{staysUnlocked() ? '' : ', and asks for your password'}.</p>}
-        <div className="dialog-actions">{restarts ? <button className="button is-primary" onClick={() => { commitAll(); void flush().finally(restart); }}>Restart Flint</button> : <button className="button is-primary" onClick={closeDialog}>Done</button>}</div>
+      <Dialog title={closes ? 'One more step' : 'Update finished'} className="dialog-small">
+        <p>{!offer.server ? `Version ${offer.version} is ready.` : closes ? `Version ${offer.version} is on your server and the web version, and ready for this app.` : `Version ${offer.version} is on ${what}.`} Your notes were not touched.</p>
+        {closes ? <p className="muted">Android installs the new app now, and Flint closes. Open it again after a few seconds. If Android asks whether Flint may install apps, allow it.</p>
+          : restarts && <p className="muted">Flint restarts to show the new version{staysUnlocked() && !offer.whole ? '' : ', and asks for your password'}.</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="dialog-actions">{restarts ? <button className="button is-primary" disabled={busy} onClick={restartNow}>{closes ? 'Install' : 'Restart Flint'}</button> : <button className="button is-primary" onClick={closeDialog}>Done</button>}</div>
       </Dialog>
     );
   }

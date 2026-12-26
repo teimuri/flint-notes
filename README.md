@@ -28,7 +28,7 @@ Open Settings > Connection and press **Update**. Flint also tells you once a day
 
 You need a Cloudflare key, which Flint helps you make. It can remember the key for next time, encrypted in your vault like your notes.
 
-Releases are published in this repository and signed. Flint checks the signature on your device before it installs anything. The apps check it again at every start, never take code from your server, and go back to the version before if a new one does not work. Rarely, an update needs something new from the app itself. Flint then says that the app has to be installed again.
+Releases are published in this repository and signed. Flint checks the signature on your device before it installs anything. The apps check it again at every start, never take code from your server, and go back to the version before if a new one does not work. If the app around the interface has changed too, the same button replaces the whole app. The Mac app goes back to the old one if the new one does not work. The Android app offers to fetch a repaired version. Apps from before 1.7 cannot replace themselves yet, so they need the new file once.
 
 In a browser, your own server fetches the release and passes the requests on to Cloudflare, because Cloudflare does not accept them from web pages. Your key passes through your server and is not kept there.
 
@@ -139,9 +139,9 @@ src/ui       Screens
 npm run release -- 1.5.1 "What is new"
 ```
 
-This runs the checks, pushes the code to `main`, and publishes a signed package that every copy of Flint then offers. It needs `release-key.pem`, the private half of `RELEASE_KEY` in `shared/release.ts`. **Keep that file safe and private.** Without it, nobody's copy accepts your releases. Anyone who has it can publish updates in your name.
+This runs the checks, pushes the code to `main`, and publishes a signed package that every copy of Flint then offers. The Mac and Android apps are published with it if their source code is on your computer. It is not part of this repository. It needs `release-key.pem`, the private half of `RELEASE_KEY` in `shared/release.ts`. **Keep that file safe and private.** Without it, nobody's copy accepts your releases. Anyone who has it can publish updates in your name.
 
-If you change the server in a way that older apps cannot work with, raise `SERVER_REVISION` in `shared/api.ts`. If the Mac and Android apps learn something new, raise `SHELL` in `shared/release.ts` and let the interface check it, as `src/vault/stay.ts` does. Raise `NEEDS_SHELL` only if the interface no longer works in older apps.
+If you change the server in a way that older apps cannot work with, raise `SERVER_REVISION` in `shared/api.ts`. If the Mac and Android apps learn something new, raise `SHELL` in `shared/release.ts` and let the interface check it, as `src/vault/stay.ts` does. Raise `NEEDS_SHELL` only if the interface no longer works in older apps. Apps since 1.7 then replace themselves.
 
 To publish releases from your own copy of this project, change `RELEASES` and `RELEASE_KEY` in `shared/release.ts`, and make a key with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out release-key.pem`.
 
