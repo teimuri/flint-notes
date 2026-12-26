@@ -67,7 +67,7 @@ Notes in your Templates folder can be inserted into any note, and one of them ca
 
 A `sub-content` code block lists the notes that name this one in their `Parents` property, with the first lines of each. A note that only links to this one is not listed.
 
-Templates from Obsidian keep working for these uses: Flint translates the common Templater commands for title, date and parent, and recognises a `dataviewjs` block that lists the notes with this one as their parent. It never runs code from a note. Other scripts stay visible as code.
+Templates from Obsidian keep working for these uses: Flint translates the common Templater commands for title, date and parent, and recognises a `dataviewjs` block that lists the notes with this one as their parent. It never runs code from a note. Other scripts stay visible as code. Bring in the original file with Import, or drop it on Flint: copying the text from Obsidian's Reading view loses the quotes and code marks, and Flint says so in Settings.
 
 ## How it protects your notes
 

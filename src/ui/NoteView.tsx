@@ -8,11 +8,12 @@ import { editorExtensions, modeExtension, modeSlot, optionExtension, optionSlot 
 import { type HydrateContext, hydrate } from '../markdown/hydrate';
 import { sectionRange, splitFrontmatter } from '../markdown/parse';
 import { renderMarkdown } from '../markdown/render';
+import { isForImport } from '../vault/dropped';
 import { getIndex } from '../vault/linkIndex';
 import { cleanName, isValidName } from '../vault/ops';
 import { getEntry, getSettings, useVault } from '../vault/store';
 import type { EditorMode, Note } from '../vault/types';
-import { attachFiles, rename } from './actions';
+import { attachFiles, importDropped, rename } from './actions';
 import { Properties } from './Properties';
 import { openTag, useUi } from './ui';
 import * as ws from './workspace';
@@ -158,6 +159,7 @@ function Editor({ memoryKey, noteId, leafId, mode, editor, scroller, onReady }: 
               return true;
             },
             drop(e, v) {
+              if (isForImport(e.dataTransfer)) { e.preventDefault(); importDropped(e.dataTransfer!); return true; }
               const files = [...(e.dataTransfer?.files ?? [])];
               const entry = getEntry(e.dataTransfer?.getData(ENTRY_DND));
               if (!files.length && (!entry || entry.kind === 'folder')) return !!entry;

@@ -8,12 +8,13 @@ import * as edit from '../editor/commands';
 import { commitAll, currentEditor } from '../editor/hub';
 import { uploadsRunning } from '../markdown/hydrate';
 import { countWords } from '../markdown/parse';
+import { isForImport } from '../vault/dropped';
 import { fileUrl } from '../vault/attachments';
 import { useIndex } from '../vault/linkIndex';
 import { lock } from '../vault/session';
 import { staysUnlocked } from '../vault/stay';
 import { getSettings, useVault } from '../vault/store';
-import { command, handleShortcut, keyLabel, newNote, pickAttachment, withEditor } from './actions';
+import { command, handleShortcut, importDropped, keyLabel, newNote, pickAttachment, withEditor } from './actions';
 import { offerUpdate } from './dialogs/Connection';
 import { CommandPalette, QuickSwitcher } from './dialogs/Pickers';
 import { SettingsDialog } from './dialogs/Settings';
@@ -41,12 +42,17 @@ export function Shell() {
   useEffect(() => ws.closeMissing(), [entries]);
   // A little later, so opening the vault comes first.
   useEffect(() => { const t = setTimeout(() => void offerUpdate().catch(() => {}), 8000); return () => clearTimeout(t); }, []);
-  // A file dropped outside an editor would otherwise replace the app with that file.
+  // A file dropped outside an editor would otherwise replace the app with that file. Folders and notes can be dropped anywhere.
   useEffect(() => {
     const block = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    const drop = (e: DragEvent) => {
+      const taken = e.defaultPrevented;
+      block(e);
+      if (!taken && isForImport(e.dataTransfer) && !document.querySelector('dialog[open]')) importDropped(e.dataTransfer!);
+    };
     window.addEventListener('dragover', block);
-    window.addEventListener('drop', block);
-    return () => { window.removeEventListener('dragover', block); window.removeEventListener('drop', block); };
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', block); window.removeEventListener('drop', drop); };
   }, []);
 
   return (

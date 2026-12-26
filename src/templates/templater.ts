@@ -30,6 +30,13 @@ function valueOf(expression: string, code: string, depth = 0): string | null {
   return found;
 }
 
+/** Code copied from a formatted page has lost its quotes and line breaks, so nothing it writes can be found any more. */
+export const isDamaged = (text: string): boolean => {
+  const code = [...text.matchAll(BLOCK)].filter((m) => m[1] === '*').map((m) => m[2]).join('\n');
+  return /\btR\s*\+?=/.test(code) && !new RegExp(OUTPUT.source).test(code);
+};
+export const DAMAGED = 'But the code in this note is damaged, which happens when it is copied from a formatted page. Import the original file instead.';
+
 export function fromTemplater(text: string): string {
   if (!text.includes('<%')) return text;
   const code = [...text.matchAll(BLOCK)].map((m) => m[2]).join('\n');

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { readProperties } from '@/markdown/properties';
-import { fromTemplater } from '@/templates/templater';
+import { fromTemplater, isDamaged } from '@/templates/templater';
 import { addStarterTemplate, applyTemplate, asksForParent, dailyNote, fillTemplate, templateForNewNotes, templateNotes } from '@/templates/templates';
 import { getIndex } from '@/vault/linkIndex';
 import * as ops from '@/vault/ops';
@@ -12,6 +12,15 @@ const OBSIDIAN = readFileSync('tests/fixtures/obsidian-template.md', 'utf8');
 const now = new Date(2026, 11, 5, 9, 7);
 const values = (text: string) => { const p = readProperties(text); expect(p?.error).toBeNull(); return Object.fromEntries(p!.properties.map((x) => [x.key, x.value])); };
 beforeEach(() => useVault.setState({ entries: new Map(), settings: DEFAULT_SETTINGS }));
+
+describe('a template that was copied from a formatted page', () => {
+  it('is recognised, because its quotes and line breaks are gone', () => {
+    expect(isDamaged(OBSIDIAN)).toBe(false);
+    expect(isDamaged(OBSIDIAN.replaceAll('`', ''))).toBe(true);
+    expect(isDamaged('# {{title}}')).toBe(false);
+    expect(isDamaged('<%* await tp.file.rename("x") %>')).toBe(false); // writes nothing, on purpose
+  });
+});
 
 describe('placeholders', () => {
   it('are filled in, including custom formats', () => {

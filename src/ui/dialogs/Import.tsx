@@ -1,19 +1,21 @@
 import { FileUp, FolderUp } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { commitAll } from '../../editor/hub';
 import { formatBytes } from '../../lib/dates';
 import { native } from '../../lib/native';
 import { getSettings } from '../../vault/store';
-import { type ImportPlan, type ImportResult, type Progress, planImport, runImport } from '../../vault/portability';
+import { readDrop } from '../../vault/dropped';
+import { type ImportPlan, type ImportResult, type Picked, type Progress, planImport, runImport } from '../../vault/portability';
 import { closeDialog } from '../ui';
 import { Dialog } from './Dialog';
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
-export function ImportDialog() {
+/** `dropped` is what was dragged into the window, and `into` the folder it was dropped on. */
+export function ImportDialog({ dropped, into: target = '' }: { dropped?: Promise<Picked[]>; into?: string }) {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [size, setSize] = useState(0);
-  const [into, setInto] = useState('');
+  const [into, setInto] = useState(target);
   const [stripRoot, setStripRoot] = useState(true);
   const [keep, setKeep] = useState(getSettings().keepOriginalImages);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -21,12 +23,12 @@ export function ImportDialog() {
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
 
-  const read = async (files: File[]) => {
-    if (!files.length) return;
+  const read = async (chosen: Promise<Picked[]> | File[]) => {
     setError('');
     setReading(true);
     try {
-      setSize(files.reduce((n, f) => n + f.size, 0));
+      const files = await chosen;
+      setSize(files.reduce((n, f) => n + ('file' in f ? f.file : f).size, 0));
       const p = await planImport(files);
       if (!p.notes.length && !p.files.length) setError('No Markdown files or attachments were found.');
       else setPlan(p);
@@ -35,13 +37,14 @@ export function ImportDialog() {
     }
     setReading(false);
   };
+  useEffect(() => { if (dropped) void read(dropped); }, [dropped]);
   const choose = (folder: boolean) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
     if (folder) input.webkitdirectory = true;
     else input.accept = '.md,.markdown,.zip,image/*,application/pdf';
-    input.onchange = () => void read([...(input.files ?? [])]);
+    input.onchange = () => { if (input.files?.length) void read([...input.files]); };
     input.click();
   };
   const start = async () => {
@@ -79,8 +82,8 @@ export function ImportDialog() {
           <div className="dialog-actions"><button className="button" onClick={() => setPlan(null)}>Back</button><button className="button is-primary" onClick={() => void start()}>Import</button></div>
         </>
       ) : (
-        <div className="drop-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void read([...e.dataTransfer.files]); }}>
-          <p>{reading ? 'Reading files…' : 'Drop .md files, images, PDFs or a .zip here. Obsidian vaults work as they are.'}</p>
+        <div className="drop-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void read(readDrop(e.dataTransfer)); }}>
+          <p>{reading ? 'Reading files…' : native === 'android' ? 'Choose .md files, images, PDFs or a .zip. Obsidian vaults work as they are.' : 'Drop a folder, .md files, images, PDFs or a .zip here. Obsidian vaults work as they are.'}</p>
           <div className="button-row">
             <button className="button is-primary" disabled={reading} onClick={() => choose(false)}><FileUp size={16} /> Choose files</button>
             {native !== 'android' && 'webkitdirectory' in HTMLInputElement.prototype && <button className="button" disabled={reading} onClick={() => choose(true)}><FolderUp size={16} /> Choose a folder</button>}

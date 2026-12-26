@@ -5,7 +5,7 @@ import { type VaultIndex, byName, useIndex } from '../../vault/linkIndex';
 import { canMove, cleanName, duplicateNote, togglePin } from '../../vault/ops';
 import { useVault } from '../../vault/store';
 import type { Entry } from '../../vault/types';
-import { copyText, move, newFolder, newNote, rename, trash } from '../actions';
+import { copyText, importDropped, move, newFolder, newNote, rename, trash } from '../actions';
 import { MovePicker } from '../dialogs/Pickers';
 import { type MenuItem, openDialog, showMenu, useUi } from '../ui';
 import * as ws from '../workspace';
@@ -152,11 +152,12 @@ export function Explorer() {
     return !row ? '' : row.kind === 'folder' ? row.id : (index.parent.get(row.id) ?? '');
   };
   const over = (e: DragEvent) => {
-    if (!e.dataTransfer.types.includes(DND)) return;
+    const inside = e.dataTransfer.types.includes(DND);
+    if (!inside && !e.dataTransfer.types.includes('Files')) return;
     const target = targetOf(e);
-    if (dragging.current && !canMove(dragging.current, target || null)) { setDrop(null); return; }
+    if (inside && dragging.current && !canMove(dragging.current, target || null)) { setDrop(null); return; }
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
+    e.dataTransfer.dropEffect = inside ? 'move' : 'copy';
     if (target !== drop) {
       setDrop(target);
       clearTimeout(hoverTimer.current);
@@ -176,9 +177,16 @@ export function Explorer() {
       </header>
       <div className={`panel-scroll${drop === '' ? ' is-drop' : ''}`} ref={scroller} onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
         onDragOver={over} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setDrop(null); clearTimeout(hoverTimer.current); } }}
-        onDrop={(e) => { const id = e.dataTransfer.getData(DND); if (id) { e.preventDefault(); clearTimeout(hoverTimer.current); move(id, targetOf(e) || null); } setDrop(null); }}
+        onDrop={(e) => {
+          const id = e.dataTransfer.getData(DND);
+          const target = targetOf(e);
+          clearTimeout(hoverTimer.current);
+          if (id) { e.preventDefault(); move(id, target || null); }
+          else if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); importDropped(e.dataTransfer, target && index.path(target)); }
+          setDrop(null);
+        }}
         onContextMenu={(e) => { if ((e.target as Element).closest('.tree-row')) return; e.preventDefault(); showMenu(e, [{ label: 'New note', run: () => newNote(null) }, { label: 'New folder', run: () => newFolder() }]); }}>
-        {!rows.length && <div className="empty-note"><p>No notes yet.</p><button className="button is-primary" onClick={() => newNote(null)}>Create a note</button></div>}
+        {!rows.length && <div className="empty-note"><p>No notes yet. You can drop a folder with notes here.</p><button className="button is-primary" onClick={() => newNote(null)}>Create a note</button></div>}
         <div role="tree" aria-label="Files" style={{ height: rows.length * ROW, position: 'relative' }}>
           {rows.slice(from, to).map((r, i) => (
             <Row key={r.entry.id} {...r} top={(from + i) * ROW} open={open.has(r.entry.id)} active={r.entry.id === activeId} pinned={pinned.includes(r.entry.id)} renaming={renaming === r.entry.id} dropping={drop === r.entry.id} index={index} onDrag={onDrag} />

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { strFromU8, unzipSync, zipSync, strToU8 } from 'fflate';
 import { createVault, newPage, openNote, saved, source, suite, unlock, until, writeNote, OUT } from './harness.mjs';
 
@@ -105,7 +107,7 @@ export async function run({ browser, url }) {
   await test('imports a .zip with folders, links, and images', async () => {
     const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     const zip = zipSync({ 'Old vault/Trips/Rome.md': strToU8('Saw the [[Forum]] ![[pic.png]]'), 'Old vault/Forum.md': strToU8('Ruins. #travel'), 'Old vault/files/pic.png': pixel, 'Old vault/.obsidian/app.json': strToU8('{}') });
-    await runCommand('Import Markdown');
+    await runCommand('Import a folder');
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Choose files' }).click()]);
     await chooser.setFiles({ name: 'old.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) });
     await page.getByText('Found 2 notes and 1 attachment').waitFor();
@@ -115,6 +117,34 @@ export async function run({ browser, url }) {
     await openNote(page, 'Rome');
     await until(() => page.locator('.cm-content .embed-image img').evaluate((i) => i.complete && i.naturalWidth === 1), 'the imported image shows');
     assert.match(await page.locator('.crumbs').first().innerText(), /Trips/);
+  });
+
+  await test('a folder dropped on the file list is imported into the folder under it', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'flint-drop-')); const box = join(home, 'Field notes');
+    for (const d of ['Stones', 'Many', '.obsidian']) mkdirSync(join(box, d), { recursive: true });
+    writeFileSync(join(box, 'Rocks.md'), 'See [[Flintstone]].'); writeFileSync(join(box, 'Stones/Flintstone.md'), 'Sharp.'); writeFileSync(join(box, '.obsidian/app.json'), '{}'); writeFileSync(join(box, '.DS_Store'), 'x');
+    for (let i = 0; i < 130; i++) writeFileSync(join(box, `Many/Sample ${i}.md`), `Sample number ${i}`); // more than a browser hands over at once
+    const cdp = await page.context().newCDPSession(page);
+    const drop = async (target, files) => {
+      const b = await target.boundingBox(); const at = { x: b.x + b.width / 2, y: b.y + b.height / 2, data: { items: [], files, dragOperationsMask: 1 } };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...at });
+    };
+    const row = (name) => page.locator('.side.is-left .tree-row', { hasText: name }).first();
+    try {
+      await runCommand('Show files');
+      await drop(row('Trips'), [box]);
+      await page.getByText('Found 132 notes and 0 attachments').waitFor();
+      assert.equal(await page.getByLabel('Put them in folder').inputValue(), 'Trips');
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await page.getByText('Added 132 notes').waitFor({ timeout: 20000 }); await page.getByRole('button', { name: 'Done' }).click();
+      await openNote(page, 'Flintstone'); assert.match(await page.locator('.crumbs').first().innerText(), /Trips[\s\S]*Field notes[\s\S]*Stones/);
+      // On a note, a folder is imported too, while a picture still goes into the note.
+      writeFileSync(join(box, 'Later.md'), 'New.');
+      await drop(page.locator('.pane.is-focused .cm-content'), [box]);
+      await page.getByText('Found 133 notes').waitFor(); assert.equal(await page.getByLabel('Put them in folder').inputValue(), '');
+      await page.keyboard.press('Escape');
+      assert.equal(await source(page), 'Sharp.');
+    } finally { rmSync(home, { recursive: true, force: true }); }
   });
 
   await test('settings change the look and report storage', async () => {

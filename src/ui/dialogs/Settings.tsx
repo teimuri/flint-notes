@@ -1,10 +1,11 @@
 import { Cloud, Download, Globe, HardDrive, Info, Keyboard, Lock, Paintbrush, PenLine, Upload } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { StorageResponse } from '@shared/api';
 import { D1_DAILY_READS, D1_DAILY_WRITES, D1_DB_LIMIT_BYTES, SHARD_SOFT_CAP_BYTES } from '@shared/limits';
 import { api, usageToday } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/dates';
-import { addStarterTemplate } from '../../templates/templates';
+import { DAMAGED, isDamaged } from '../../templates/templater';
+import { addStarterTemplate, asksForParent, templateForNewNotes } from '../../templates/templates';
 import { useIndex } from '../../vault/linkIndex';
 import { trashEntry, unusedAttachments } from '../../vault/ops';
 import { changePassword, replaceRecoveryKey } from '../../vault/session';
@@ -37,6 +38,10 @@ function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) =>
 function TextSetting({ value, onSave, placeholder, list }: { value: string; onSave: (v: string) => void; placeholder?: string; list?: string }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
+  // Closing the settings with Escape removes the field before it loses the focus, so what was typed is saved here.
+  const latest = useRef({ text, value, onSave });
+  useEffect(() => { latest.current = { text, value, onSave }; });
+  useEffect(() => () => { const l = latest.current; if (l.text !== l.value) l.onSave(l.text.trim()); }, []);
   return <input value={text} placeholder={placeholder} list={list} spellCheck={false} onChange={(e) => setText(e.target.value)} onBlur={() => { if (text !== value) onSave(text.trim()); }}
     onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
 }
@@ -101,6 +106,7 @@ function LookSection({ s, set }: Props) {
 function FilesSection({ s, set }: Props) {
   const index = useIndex();
   const now = new Date();
+  const template = templateForNewNotes();
   return (
     <>
       <datalist id="folders">{index.folders.map((f) => <option key={f.id} value={index.path(f.id)} />)}</datalist>
@@ -110,7 +116,7 @@ function FilesSection({ s, set }: Props) {
       <Row label="Name format" help={`Today: ${formatDate(now, s.dailyFormat)}`}><TextSetting value={s.dailyFormat} onSave={(v) => set({ dailyFormat: v || DEFAULT_SETTINGS.dailyFormat })} /></Row>
       <Row label="Template" help="Name of the note to start from."><TextSetting value={s.dailyTemplate} list="notes" placeholder="None" onSave={(v) => set({ dailyTemplate: v })} /></Row>
       <h3>New notes</h3>
-      <Row label="Template" help="Every new note starts from it. If it contains {{parent}}, Flint asks for a name and a parent first."><TextSetting value={s.noteTemplate} list="notes" placeholder="None" onSave={(v) => set({ noteTemplate: v })} /></Row>
+      <Row label="Template" help={`Every new note starts from it. ${!template ? 'If it contains {{parent}}, Flint asks for a name and a parent first.' : template === 'missing' ? `But there is no note called "${s.noteTemplate}".` : isDamaged(template.body) ? DAMAGED : asksForParent(template) ? 'Flint asks for a name and a parent first.' : 'It does not ask for a parent.'}`}><TextSetting value={s.noteTemplate} list="notes" placeholder="None" onSave={(v) => set({ noteTemplate: v })} /></Row>
       {!s.noteTemplate && <button className="button" onClick={() => { const n = addStarterTemplate(); toast(`Added "${n.name}" to ${s.templateFolder || 'your notes'}. New notes start from it now.`); }}>Set up names, parents and sub-content</button>}
       <h3>Templates</h3>
       <Row label="Folder" help="{{title}}, {{date}}, {{time}} and {{parent}} are filled in when you insert one. Simple Templater templates from Obsidian work too."><TextSetting value={s.templateFolder} list="folders" onSave={(v) => set({ templateFolder: v })} /></Row>

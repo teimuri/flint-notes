@@ -8,10 +8,11 @@ import * as edit from '../editor/commands';
 import { commitAll, currentEditor, editBody, editorFor } from '../editor/hub';
 import { setProperty } from '../markdown/properties';
 import { formatDate } from '../lib/dates';
+import { readDrop } from '../vault/dropped';
 import { addAttachment } from '../vault/attachments';
 import { splitFrontmatter } from '../markdown/parse';
 import { askFor, startNote } from '../templates/startNote';
-import { applyTemplate, dailyNote } from '../templates/templates';
+import { applyTemplate, dailyNote, templateNotes } from '../templates/templates';
 import { getIndex } from '../vault/linkIndex';
 import * as ops from '../vault/ops';
 import { lock } from '../vault/session';
@@ -38,9 +39,13 @@ export function withEditor(command: StateCommand | Command): void {
   view.focus();
 }
 
-/** Folder a new note should go in: next to the current one. */
+/** Shows what was dragged in from the computer, and imports it into a folder. */
+export const importDropped = (data: DataTransfer, into = ''): void => openDialog(<ImportDialog dropped={readDrop(data)} into={into} />);
+
+/** Folder a new note should go in: next to the current one. When new notes start from a template, looking at that template does not make its folder the place for them. */
 function currentFolder(): string | null {
   const id = ws.activeNoteId();
+  if (getSettings().noteTemplate && templateNotes().some((n) => n.id === id)) return null;
   return id ? (getIndex().parent.get(id) ?? null) : null;
 }
 
@@ -231,7 +236,7 @@ export const COMMANDS: AppCommand[] = [
   { id: 'settings', name: 'Settings', keys: 'Mod+,', run: () => openDialog(<SettingsDialog />) },
   { id: 'update', name: 'Check for updates', run: () => openDialog(<SettingsDialog section="connection" />) },
   { id: 'trash', name: 'Open the Trash', run: () => openDialog(<TrashDialog />) },
-  { id: 'import', name: 'Import Markdown files or a .zip', run: () => openDialog(<ImportDialog />) },
+  { id: 'import', name: 'Import a folder, notes or a .zip', run: () => openDialog(<ImportDialog />) },
   { id: 'export', name: 'Export the vault as a .zip', run: () => void runExport() },
   { id: 'lock', name: 'Lock vault', keys: 'Mod+Shift+L', run: () => { commitAll(); void lock(); } },
 ];

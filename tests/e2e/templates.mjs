@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { askForNote, createVault, fileSettings, makeNote, newPage, noteTemplate, openNote, paste, source, suite, until, useStarterTemplate, writeNote, OUT } from './harness.mjs';
 
@@ -70,7 +71,7 @@ export async function run({ browser, url }) {
   });
 
   await test('an Obsidian template works as it is, plugins and all', async () => {
-    await runCommand('Import Markdown');
+    await runCommand('Import a folder');
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Choose files' }).click();
     await (await chooser).setFiles(OBSIDIAN);
@@ -110,6 +111,25 @@ export async function run({ browser, url }) {
     await page.keyboard.type('Bases'); await page.keyboard.press('Enter'); await page.keyboard.type('Chem'); await page.keyboard.press('Enter');
     await until(async () => (await title.inputValue()) === 'Bases', 'the note gets its name');
     await until(async () => /title: Bases\n[\s\S]*\[\[Chemistry\]\]/.test(await source(page)), 'the template is filled in');
+  });
+
+  await test('works while the template itself is open, and keeps a choice when Settings closes with Escape', async () => {
+    await openNote(page, 'Note template');
+    await page.keyboard.press('ControlOrMeta+a'); await paste(page, readFileSync(OBSIDIAN, 'utf8'));
+    await fileSettings(page); await noteTemplate(page).fill('Nothing'); await noteTemplate(page).press('Enter');
+    await page.getByText('there is no note called "Nothing"').waitFor();
+    await noteTemplate(page).fill('Note template'); await page.keyboard.press('Escape');
+    await page.locator('.dialog-settings').waitFor({ state: 'detached' });
+    await fileSettings(page); assert.equal(await noteTemplate(page).inputValue(), 'Note template');
+    await page.getByText('Flint asks for a name and a parent first.').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await title.inputValue(), 'Note template');
+    await makeNote(page, 'Salts', 'Chemistry');
+    assert.match(await source(page), /title: Salts\n[\s\S]*\[\[Chemistry\]\]/);
+    assert.ok(!(await source(page)).includes('<%'));
+    // It belongs with the other notes, not among the templates.
+    const level = (name) => page.locator('.side.is-left .tree-row', { hasText: name }).first().evaluate((r) => r.getBoundingClientRect().left + parseFloat(getComputedStyle(r).paddingLeft));
+    assert.equal(await level('Salts'), await level('Chemistry'));
   });
 
   await test('shows no errors in the console', async () => assert.deepEqual(page.problems, []));

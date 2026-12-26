@@ -8,6 +8,7 @@ import { getIndex, useIndex } from '../vault/linkIndex';
 import type { NewBody } from '../vault/ops';
 import { getSettings } from '../vault/store';
 import type { Note } from '../vault/types';
+import { isDamaged } from './templater';
 import { asksForParent, fillTemplate, templateForNewNotes, templateNotes } from './templates';
 
 interface About {
@@ -28,7 +29,9 @@ export function startNote({ folder = null, ...about }: About & { folder?: string
   // Someone writing a template wants an empty note.
   const inTemplates = !!folder && !!templates && getIndex().isInside(folder, templates.id);
   if (template === 'missing') toast(`The template "${noteTemplate}" was not found. Choose another in Settings > Files and templates.`, { tone: 'error' });
-  if (!template || template === 'missing' || inTemplates) { create(about.name, '', false); return; }
+  const damaged = !!template && template !== 'missing' && !inTemplates && isDamaged(template.body);
+  if (damaged) toast(`The code in the template "${noteTemplate}" is damaged, so it was not used. Import the original file instead of copying its text.`, { tone: 'error' });
+  if (!template || template === 'missing' || inTemplates || damaged) { create(about.name, '', false); return; }
   askFor(template, about, (name, parent) => create(name, (title) => fillTemplate(template.body, { title, parent }), true));
 }
 

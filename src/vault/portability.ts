@@ -63,6 +63,9 @@ export interface ImportFile { path: string; bytes: () => Promise<Uint8Array<Arra
 export interface ImportPlan { notes: ImportFile[]; files: ImportFile[]; folders: string[]; skipped: string[]; root: string | null }
 
 const IGNORED = /(^|\/)(__MACOSX|\.obsidian|\.trash|\.git|\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*)(\/|$)/i;
+export const isIgnored = (path: string): boolean => IGNORED.test(path);
+/** A file someone chose or dropped, and its place in the folder it came with. */
+export interface Picked { file: File; path: string }
 const MAX_UNZIPPED = 1_500_000_000;
 
 async function unzip(file: File): Promise<{ path: string; bytes: Uint8Array<ArrayBuffer> }[]> {
@@ -102,14 +105,15 @@ async function unzip(file: File): Promise<{ path: string; bytes: Uint8Array<Arra
 }
 
 /** Reads the chosen files and works out what would be imported, without changing the vault. */
-export async function planImport(files: File[]): Promise<ImportPlan> {
+export async function planImport(files: (File | Picked)[]): Promise<ImportPlan> {
   const all: ImportFile[] = [];
   const folders: string[] = [];
   const skipped: string[] = [];
   let hasObsidianRoot: string | null = null;
   let zipRoots = new Set<string>();
   let fromZip = false;
-  for (const file of files) {
+  for (const item of files) {
+    const { file, path } = 'file' in item ? item : { file: item, path: item.webkitRelativePath || item.name };
     if (extensionOf(file.name) === 'zip') {
       fromZip = true;
       for (const { path, bytes } of await unzip(file)) {
@@ -123,7 +127,6 @@ export async function planImport(files: File[]): Promise<ImportPlan> {
         else all.push({ path: clean, bytes: async () => bytes });
       }
     } else {
-      const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
       if (!IGNORED.test(path)) all.push({ path, modified: file.lastModified, bytes: async () => new Uint8Array(await file.arrayBuffer()) });
     }
   }
