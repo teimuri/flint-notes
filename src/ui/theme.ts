@@ -33,7 +33,7 @@ export function applyLook(look: Look): void {
   set('--font-mono', font(s.monoFont) && `${font(s.monoFont)}, var(--font-code)`);
   set('--text-size', `${s.fontSize}px`);
   set('--text-leading', String(s.lineHeight));
-  set('--measure', s.lineWidth ? `${s.lineWidth}ch` : 'none');
+  set('--measure', s.lineWidth ? `${s.lineWidth}ch` : '100vw');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', EDGE[theme]);
   tell('theme', { dark: theme === 'dark', color: EDGE[theme] });
   // Kept outside the vault so the unlock screen matches. Contains only appearance.

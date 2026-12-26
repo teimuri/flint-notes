@@ -3,7 +3,7 @@ import {
   Lock, Menu as MenuIcon, PanelLeft, PanelRight, Paperclip, Pin, Plus, Quote, Redo2, Search, Settings as SettingsIcon, SquareStack, Strikethrough, Tags, Trash2, Undo2, Waypoints, ArrowUpRight, Brackets, Ellipsis, X, Moon, Sun
 } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { redo, undo } from '@codemirror/commands';
+import { redo } from '@codemirror/commands';
 import * as edit from '../editor/commands';
 import { commitAll, currentEditor } from '../editor/hub';
 import { uploadsRunning } from '../markdown/hydrate';
@@ -238,7 +238,7 @@ function TabSheet() {
 /** Formatting buttons that sit right above the on-screen keyboard. */
 function TouchToolbar() {
   const items: [typeof Files, string, () => void][] = [
-    [Undo2, 'Undo', () => withEditor(undo)], [Redo2, 'Redo', () => withEditor(redo)],
+    [Undo2, 'Undo', () => withEditor(edit.undoStep)], [Redo2, 'Redo', () => withEditor(redo)],
     [Brackets, 'Link to a note', () => withEditor(edit.insertWikiLink)], [Hash, 'Tag', () => withEditor(edit.insertTag)], [Heading, 'Heading', () => withEditor(edit.cycleHeading)],
     [Bold, 'Bold', () => withEditor(edit.toggleWrap('**'))], [Italic, 'Italic', () => withEditor(edit.toggleWrap('*'))], [Highlighter, 'Highlight', () => withEditor(edit.toggleWrap('=='))],
     [CheckSquare, 'Task', () => withEditor(edit.toggleTask)], [List, 'Bulleted list', () => withEditor(edit.toggleBullets)], [ListOrdered, 'Numbered list', () => withEditor(edit.toggleNumbers)],

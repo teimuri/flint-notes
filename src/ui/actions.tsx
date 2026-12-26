@@ -1,10 +1,11 @@
 /** Every named action. The command palette, shortcuts, menus and toolbars all run these. */
 import { openSearchPanel } from '@codemirror/search';
-import { redo, undo } from '@codemirror/commands';
+import { redo } from '@codemirror/commands';
 import type { StateCommand } from '@codemirror/state';
 import type { Command, EditorView } from '@codemirror/view';
 import { native } from '../lib/native';
 import * as edit from '../editor/commands';
+import { noteEditor } from '../editor/context';
 import { commitAll, currentEditor, editBody, editorFor } from '../editor/hub';
 import { setProperty } from '../markdown/properties';
 import { formatDate } from '../lib/dates';
@@ -13,6 +14,7 @@ import { addAttachment } from '../vault/attachments';
 import { splitFrontmatter } from '../markdown/parse';
 import { askFor, startNote } from '../templates/startNote';
 import { applyTemplate, dailyNote, templateNotes } from '../templates/templates';
+import { goToEnd, insertTable } from '../tables/view';
 import { getIndex } from '../vault/linkIndex';
 import * as ops from '../vault/ops';
 import { lock } from '../vault/session';
@@ -169,9 +171,12 @@ export function copyText(text: string, what: string): void {
 
 /** Uploads files and inserts their embeds at the cursor. */
 export async function attachFiles(view: EditorView, files: File[], keepOriginal?: boolean): Promise<void> {
+  const around = view.state.facet(noteEditor);
   for (const [i, file] of files.entries()) {
     try {
       const { name } = await addAttachment(file, { keepOriginal, onError: (message, retry) => toast(message, { tone: 'error', action: { label: 'Try again', run: retry } }) });
+      // The table cell it was meant for was closed in the meantime.
+      if (around?.dom.isConnected && !view.dom.isConnected) { view = around; goToEnd(view, false); }
       // Documents and players get a line of their own, and so does anything placed right after another embed.
       const { state } = view;
       const before = state.sliceDoc(state.doc.lineAt(state.selection.main.from).from, state.selection.main.from).trim();
@@ -252,10 +257,10 @@ export const COMMANDS: AppCommand[] = [
   editor('quote', 'Quote', edit.toggleQuote),
   editor('callout', 'Insert callout', edit.insertCallout),
   editor('codeblock', 'Insert code block', edit.insertCodeBlock),
-  editor('table', 'Insert table', edit.insertTable),
+  editor('table', 'Insert table', insertTable),
   editor('mathblock', 'Insert math block', edit.insertMathBlock),
   ...[1, 2, 3, 4, 5, 6].map((n) => editor(`h${n}`, `Heading ${n}`, edit.setHeading(n), `Mod+Alt+${n}`)),
-  editor('undo', 'Undo', undo, 'Mod+Z'),
+  editor('undo', 'Undo', edit.undoStep, 'Mod+Z'),
   editor('redo', 'Redo', redo, 'Mod+Shift+Z'),
   { id: 'left', name: 'Toggle left sidebar', keys: 'Mod+Alt+B', run: () => toggleSide('left') },
   { id: 'right', name: 'Toggle right sidebar', keys: 'Mod+Alt+R', run: () => toggleSide('right') },

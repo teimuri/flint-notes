@@ -1,5 +1,6 @@
-import { type Completion, type CompletionContext, type CompletionResult, autocompletion } from '@codemirror/autocomplete';
-import type { EditorView } from '@codemirror/view';
+import { type Completion, type CompletionContext, type CompletionResult, autocompletion, completionKeymap, completionStatus } from '@codemirror/autocomplete';
+import { type Extension, Prec } from '@codemirror/state';
+import { type EditorView, keymap } from '@codemirror/view';
 import { CALLOUT_TYPES } from '../markdown/callouts';
 import { plainHeading } from '../markdown/parse';
 import { getIndex } from '../vault/linkIndex';
@@ -89,4 +90,9 @@ function calloutTypes(context: CompletionContext): CompletionResult | null {
 
 export const recentFirst = (notes: Note[]): Note[] => [...notes].sort((a, b) => b.modified - a.modified);
 
-export const noteCompletion = autocompletion({ activateOnTypingDelay: 10, override: [links, tagNames, calloutTypes], icons: false, activateOnTyping: true, maxRenderedOptions: LIMIT, closeOnBlur: true });
+/** The usual keys for suggestions, but Escape only closes what is on screen. A search that has just started leaves it to the table or the window. */
+const keys = completionKeymap.map((k) => (k.key === 'Escape' ? { ...k, run: (v: EditorView) => completionStatus(v.state) === 'active' && k.run!(v) } : k));
+export const noteCompletion: Extension = [
+  autocompletion({ activateOnTypingDelay: 10, override: [links, tagNames, calloutTypes], icons: false, activateOnTyping: true, maxRenderedOptions: LIMIT, closeOnBlur: true, defaultKeymap: false }),
+  Prec.highest(keymap.of(keys)),
+];

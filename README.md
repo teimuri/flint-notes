@@ -55,6 +55,14 @@ npm run deploy
 
 The full list is in Settings > Shortcuts.
 
+## Tables
+
+Click a cell to type in it. Tab and the arrow keys go to the next cell, Enter to the one below, and Shift+Enter starts a new line in the same cell. Enter in the last row adds a row, Escape leaves the table.
+
+The buttons at the edge of a table add, move, sort and delete rows and columns. A right-click or a long press on a cell shows the same, and **Edit as text**. Cells copied from Google Sheets or Excel can be pasted into a note as a new table, or into a cell to fill the table from there.
+
+Tables are saved as ordinary Markdown, so other Markdown apps can read them.
+
 ## Templates, parents and sub-content
 
 Notes in your Templates folder can be inserted into any note, and one of them can start every new note. Choose it in Settings > Files and templates > New notes. **Set up names, parents and sub-content** there makes a ready one: Flint then asks for a name and a parent for each new note, writes both into its properties, and lists the notes that name it as their parent.

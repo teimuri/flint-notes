@@ -100,9 +100,9 @@ export class DiagramWidget extends Widget {
   get estimatedHeight() { return 240; }
 }
 
-/** A table, callout, HTML block or data view, drawn with the same renderer as Reading Mode. */
+/** A callout, HTML block or data view, drawn with the same renderer as Reading Mode. */
 export class RenderedWidget extends Widget {
-  constructor(readonly source: string, readonly kind: 'table' | 'callout' | 'html' | 'view', /** Drawn below its source while that is edited. */ readonly preview = false) { super(); }
+  constructor(readonly source: string, readonly kind: 'callout' | 'html' | 'view', /** Drawn below its source while that is edited. */ readonly preview = false) { super(); }
   eq(o: RenderedWidget) { return o.source === this.source && o.kind === this.kind && o.preview === this.preview; }
   toDOM(view: EditorView) {
     const node = document.createElement('div');
@@ -125,7 +125,7 @@ export class RenderedWidget extends Widget {
       if (e.button !== 0 || (e.target as Element).closest(interactive)) return;
       e.preventDefault();
       if (this.preview) return;
-      editAt(view, node, this.kind === 'view' ? this.codeOffset() : this.kind === 'table' ? this.cellOffset(e.target as Element) : this.lineOffset(e.target as Element));
+      editAt(view, node, this.kind === 'view' ? this.codeOffset() : this.lineOffset(e.target as Element));
     });
     if (this.kind === 'view' && !this.preview) node.append(this.editButton(view, node));
     return node;
@@ -143,21 +143,6 @@ export class RenderedWidget extends Widget {
   }
   /** The first line of code, after the line that names the language. */
   private codeOffset(): number { return Math.min(this.source.indexOf('\n') + 1, this.source.length); }
-  /** Source position of a clicked cell, so editing starts where the user pointed. */
-  private cellOffset(target: Element): number {
-    const cell = target.closest('td, th') as HTMLTableCellElement | null;
-    const row = cell?.closest('tr');
-    if (!cell || !row) return 0;
-    const rowIndex = [...row.closest('table')!.querySelectorAll('tr')].indexOf(row);
-    const lines = this.source.split('\n');
-    const lineIndex = rowIndex === 0 ? 0 : rowIndex + 1;
-    const text = lines[lineIndex] ?? '';
-    const bars = [...text.matchAll(/(?<!\\)\|/g)].map((m) => m.index);
-    const start = text.trimStart().startsWith('|') ? (bars[cell.cellIndex] ?? 0) + 1 : cell.cellIndex ? (bars[cell.cellIndex - 1] ?? 0) + 1 : 0;
-    const end = bars.find((b) => b >= start) ?? text.length;
-    const content = text.slice(start, end);
-    return lines.slice(0, lineIndex).reduce((n, l) => n + l.length + 1, 0) + start + (content.trimEnd().length || Math.min(1, content.length));
-  }
   private lineOffset(target: Element): number {
     const line = Number(target.closest<HTMLElement>('[data-line]')?.dataset.line ?? 0);
     const lines = this.source.split('\n');

@@ -1,9 +1,15 @@
-import { Facet, StateEffect, StateField } from '@codemirror/state';
+import { Annotation, Facet, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import type { HydrateContext } from '../markdown/hydrate';
 
 /** What an editor needs to know about the note it shows. */
 export const noteContext = Facet.define<HydrateContext, HydrateContext>({ combine: (v) => v[0] ?? { noteId: '', openLink: () => {}, openTag: () => {} } });
+
+/** For the editor in a table cell: the editor of the note around it. */
+export const noteEditor = Facet.define<EditorView, EditorView | null>({ combine: (v) => v[0] ?? null });
+
+/** Typing that goes on in the same table cell. Undo takes it back together, also where it does not touch the letters before it. */
+export const sameCell = Annotation.define<boolean>();
 
 /** Sent when notes elsewhere changed, so links can switch between existing and missing. */
 export const vaultChanged = StateEffect.define<null>();

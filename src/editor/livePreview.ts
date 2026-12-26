@@ -11,6 +11,7 @@ import { readView } from '../dataview/query';
 import { calloutStyle } from '../markdown/callouts';
 import { splitFrontmatter } from '../markdown/parse';
 import { getIndex } from '../vault/linkIndex';
+import { TableWidget, openCell, tableEvents } from '../tables/view';
 import { hasFocused, noteContext, pointerDown, vaultChanged } from './context';
 import { readInlineHtml } from './inlineHtml';
 import { CheckboxWidget, CodeHeadWidget, DiagramWidget, EmbedWidget, MathWidget, RemoteImageWidget, RenderedWidget, RuleWidget, TextWidget } from './widgets';
@@ -27,6 +28,11 @@ const safeDecode = (s: string) => { try { return decodeURIComponent(s); } catch 
 
 function touches(state: EditorState, from: number, to: number): boolean {
   return state.field(hasFocused, false) !== false && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+}
+
+/** Like touches, but not for a cursor right before it. Tables are edited as drawn, and only show their text while the cursor is really inside. */
+function within(state: EditorState, from: number, to: number): boolean {
+  return state.field(hasFocused, false) !== false && state.selection.ranges.some((r) => (r.empty ? r.head > from && r.head <= to : r.from < to && r.to > from));
 }
 
 function parseWiki(text: string): { target: string; sub: string; alias: string | null } | null {
@@ -74,7 +80,7 @@ function buildBlocks(state: EditorState): DecorationSet {
         if (splitFrontmatter(state.sliceDoc(from, Math.min(to + 1, doc.length)))) replace(from, to, new Nothing());
         break;
       case 'Table':
-        if (!touches(state, from, to)) replace(from, to, new RenderedWidget(state.sliceDoc(from, to), 'table'));
+        if (!within(state, from, to)) replace(from, to, new TableWidget(state.sliceDoc(from, to)));
         break;
       case 'Blockquote':
         if (CALLOUT.test(doc.lineAt(from).text) && !touches(state, from, to)) replace(from, to, new RenderedWidget(state.sliceDoc(from, to), 'callout'));
@@ -155,12 +161,11 @@ const intoBlock = (forward: boolean) => (view: EditorView): boolean => {
   const [here, end] = [view.coordsAtPos(main.head), view.coordsAtPos(edge)];
   if (!here || !end || (forward ? end.top >= here.bottom : end.bottom <= here.top)) return false;
   const next = forward ? edge + 1 : edge - 1;
-  let target: number | null = null;
-  state.field(blockWidgets).between(next, next, (from, to, deco) => {
-    if (from < to && (forward ? from : to) === next && !(deco.spec.widget instanceof Nothing)) target = next;
-  });
-  if (target === null) return false;
-  view.dispatch({ selection: { anchor: target }, scrollIntoView: true, userEvent: 'select' });
+  let block: WidgetType | null = null;
+  state.field(blockWidgets).between(next, next, (from, to, deco) => { if (from < to && (forward ? from : to) === next) block = deco.spec.widget; });
+  if (!block || (block as WidgetType) instanceof Nothing) return false;
+  if ((block as WidgetType) instanceof TableWidget) return openCell(view, next, forward ? 0 : -1, 0);
+  view.dispatch({ selection: { anchor: next }, scrollIntoView: true, userEvent: 'select' });
   return true;
 };
 const blockKeys = Prec.high(keymap.of([{ key: 'ArrowDown', run: intoBlock(true) }, { key: 'ArrowUp', run: intoBlock(false) }]));
@@ -407,5 +412,7 @@ const linkClicks = (live: boolean): Extension => EditorView.domEventHandlers({
   },
 });
 
-export const livePreview: Extension = [blockWidgets, blockKeys, inlinePlugin(true), linkClicks(true)];
+/** Without blocks, for the editor in a table cell. */
+export const inlinePreview: Extension = [inlinePlugin(true), linkClicks(true)];
+export const livePreview: Extension = [blockWidgets, blockKeys, inlinePreview, tableEvents];
 export const sourceStyling: Extension = [inlinePlugin(false), linkClicks(false)];

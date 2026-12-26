@@ -94,7 +94,7 @@ function LookSection({ s, set }: Props) {
       <Row label="Accent color"><input type="color" value={s.accent} onChange={(e) => set({ accent: e.target.value })} /></Row>
       <Row label={`Text size: ${s.fontSize}px`}><input type="range" min={12} max={26} value={s.fontSize} onChange={(e) => set({ fontSize: Number(e.target.value) })} /></Row>
       <Row label={`Line height: ${s.lineHeight}`}><input type="range" min={1.2} max={2.2} step={0.05} value={s.lineHeight} onChange={(e) => set({ lineHeight: Number(e.target.value) })} /></Row>
-      <Row label={s.lineWidth ? `Line length: ${s.lineWidth} characters` : 'Line length: full width'} help="Drag to the end for full width."><input type="range" min={50} max={125} step={5} value={s.lineWidth || 125} onChange={(e) => set({ lineWidth: Number(e.target.value) >= 125 ? 0 : Number(e.target.value) })} /></Row>
+      <Row label={s.lineWidth ? 'Line length' : 'Line length: full width'} help="Drag to the end for full width."><input type="range" min={50} max={125} step={5} value={s.lineWidth || 125} onChange={(e) => set({ lineWidth: Number(e.target.value) >= 125 ? 0 : Number(e.target.value) })} /></Row>
       <Row label="Interface font" help="Any font installed on your device."><TextSetting value={s.interfaceFont} placeholder="System default" onSave={(v) => set({ interfaceFont: v })} /></Row>
       <Row label="Text font"><TextSetting value={s.textFont} placeholder="System default" onSave={(v) => set({ textFont: v })} /></Row>
       <Row label="Code font"><TextSetting value={s.monoFont} placeholder="System default" onSave={(v) => set({ monoFont: v })} /></Row>

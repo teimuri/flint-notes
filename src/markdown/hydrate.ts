@@ -2,6 +2,7 @@
 import { Check, Copy } from 'lucide';
 import { readView } from '../dataview/query';
 import { mountView } from '../dataview/view';
+import { sizeColumns } from '../tables/layout';
 import { useUploads } from '../vault/attachments';
 import { getIndex } from '../vault/linkIndex';
 import { useVault } from '../vault/store';
@@ -76,6 +77,7 @@ export function hydrate(root: HTMLElement, ctx: HydrateContext): () => void {
     if (!ctx.onTask || box.dataset.taskLine === undefined) box.disabled = true;
     else box.setAttribute('aria-label', box.closest('li')?.textContent?.trim().slice(0, 80) || 'Task');
   }
+  for (const table of root.querySelectorAll<HTMLTableElement>('.table-wrap > table')) sizeColumns(table);
   for (const img of root.querySelectorAll<HTMLImageElement>('img[data-remote]')) {
     img.alt = `${img.alt || 'Image'} (from the web, click to load)`;
   }

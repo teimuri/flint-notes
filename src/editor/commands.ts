@@ -2,9 +2,11 @@
 import { insertNewlineContinueMarkup, deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
-import { indentLess, indentMore, insertTab } from '@codemirror/commands';
+import { indentLess, indentMore, insertTab, undo } from '@codemirror/commands';
 import { type ChangeSpec, EditorSelection, type EditorState, type StateCommand } from '@codemirror/state';
 import type { Command, EditorView, KeyBinding } from '@codemirror/view';
+import { formatTable, splitRow } from '../tables/model';
+import { noteEditor } from './context';
 
 const LIST = /^(\s*(?:>\s*)*)([-*+]|\d+[.)])(\s+)(\[.\]\s+)?/;
 
@@ -143,18 +145,15 @@ export const insertCodeBlock: Command = (view) => {
   insertBlock(view, `\`\`\`\n${text}\n\`\`\``, 3);
   return true;
 };
-export const insertTable: Command = (view) => { insertBlock(view, '| Column 1 | Column 2 |\n| -------- | -------- |\n|          |          |', 2); return true; };
 export const insertCallout: Command = (view) => { insertBlock(view, '> [!note] Title\n> ', 16 + 2); return true; };
 export const insertMathBlock: Command = (view) => { insertBlock(view, '$$\n\n$$', 3); return true; };
 
-/* ---- Tables: Tab and Enter move between cells and keep columns aligned ---- */
+/** Steps back in the editor in use. In a table cell with nothing left to undo, it goes on in the note. */
+export const undoStep: Command = (view) => { const around = view.state.facet(noteEditor); return undo(view) || (!!around && undo(around)); };
+
+/* ---- Tables written as text: Tab and Enter move between cells and keep columns aligned ---- */
 
 interface TableAt { from: number; to: number; rows: string[][]; row: number; cell: number }
-
-export const splitRow = (line: string): string[] => {
-  const cells = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/);
-  return cells.map((c) => c.trim());
-};
 
 function tableAt(state: EditorState): TableAt | null {
   const { main } = state.selection;
@@ -171,19 +170,6 @@ function tableAt(state: EditorState): TableAt | null {
   const lead = here.text.slice(0, main.head - here.from);
   const bars = (lead.match(/(?<!\\)\|/g) ?? []).length;
   return { from: first.from, to: last.to, rows, row: here.number - first.number, cell: Math.max(0, here.text.trimStart().startsWith('|') ? bars - 1 : bars) };
-}
-
-export function formatTable(rows: string[][]): string[] {
-  const columns = Math.max(...rows.map((r) => r.length));
-  const width = (s: string) => [...s].reduce((n, ch) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60]/.test(ch) ? 2 : 1), 0);
-  const widths = Array.from({ length: columns }, (_, c) => Math.max(3, ...rows.map((r, i) => (i === 1 ? 3 : width(r[c] ?? '')))));
-  return rows.map((r, i) => `| ${widths.map((w, c) => {
-    const text = r[c] ?? '';
-    if (i !== 1) return text + ' '.repeat(w - width(text));
-    const left = text.startsWith(':');
-    const right = text.endsWith(':');
-    return (left ? ':' : '-') + '-'.repeat(w - 2) + (right ? ':' : '-');
-  }).join(' | ')} |`);
 }
 
 function moveCell(t: TableAt, row: number, cell: number, addRow: boolean): { changes: ChangeSpec; selection: { anchor: number } } {
@@ -222,7 +208,8 @@ const tableEnter: StateCommand = ({ state, dispatch }) => {
     return true;
   }
   const row = t.row === 0 ? 2 : t.row + 1;
-  dispatch(state.update({ ...moveCell(t, row, t.cell, true), userEvent: 'input', scrollIntoView: true }));
+  // After the last bar there is no cell, so the new row starts at its first one.
+  dispatch(state.update({ ...moveCell(t, row, t.cell < t.rows[0]!.length ? t.cell : 0, true), userEvent: 'input', scrollIntoView: true }));
   return true;
 };
 

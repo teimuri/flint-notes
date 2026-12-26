@@ -13,6 +13,7 @@ import { getIndex } from '../vault/linkIndex';
 import { cleanName, isValidName } from '../vault/ops';
 import { getEntry, getSettings, useVault } from '../vault/store';
 import type { EditorMode, Note } from '../vault/types';
+import { cellSetup, goToEnd } from '../tables/view';
 import { attachFiles, importDropped, rename } from './actions';
 import { Properties } from './Properties';
 import { openTag, useUi } from './ui';
@@ -87,7 +88,7 @@ export function NoteView({ tabId, leafId, noteId, mode }: { tabId: string; leafI
         const target = e.target as Element;
         if (mode === 'read' || (target !== e.currentTarget && !target.classList.contains('note-sizer'))) return;
         const view = editor.current;
-        if (view && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); view.dispatch({ selection: { anchor: view.state.doc.length } }); view.focus(); }
+        if (view && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); goToEnd(view); }
       }}>
       <div className="note-sizer">
         <Title note={note} onDone={() => editor.current?.focus()} />
@@ -136,6 +137,30 @@ function Editor({ memoryKey, noteId, leafId, mode, editor, scroller, onReady }: 
     const body = (getEntry(noteId) as Note).body;
     const start = splitFrontmatter(body)?.to ?? 0;
     const saved = memory.get(memoryKey)?.anchor ?? -1;
+    /** Pasted and dropped files. Works the same in a table cell. */
+    const files = EditorView.domEventHandlers({
+      paste(e, v) {
+        const files = [...(e.clipboardData?.files ?? [])];
+        if (!files.length) return false;
+        e.preventDefault();
+        void attachFiles(v, files);
+        return true;
+      },
+      drop(e, v) {
+        if (isForImport(e.dataTransfer)) { e.preventDefault(); importDropped(e.dataTransfer!); return true; }
+        const files = [...(e.dataTransfer?.files ?? [])];
+        const dragged = (e.dataTransfer?.getData(ENTRY_DND) ?? '').split(' ').flatMap((id) => getEntry(id) ?? []);
+        const links = dragged.flatMap((x) => (x.kind === 'folder' ? [] : [`${x.kind === 'file' ? '!' : ''}[[${getIndex().linkText(x)}]]`]));
+        if (!files.length && !links.length) return dragged.length > 0;
+        e.preventDefault();
+        const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.doc.length;
+        v.dispatch({ selection: { anchor: Math.max(pos, splitFrontmatter(v.state.doc.toString())?.to ?? 0) } });
+        v.focus();
+        if (files.length) void attachFiles(v, files);
+        else v.dispatch(v.state.replaceSelection(links.join('\n')), { userEvent: 'input.drop' });
+        return true;
+      },
+    });
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -150,29 +175,8 @@ function Editor({ memoryKey, noteId, leafId, mode, editor, scroller, onReady }: 
             if (!u.docChanged) return;
             for (const tr of u.transactions) if (tr.docChanged && !tr.annotation(hub.external)) hub.onEdit(noteId, u.view, tr.changes);
           }),
-          EditorView.domEventHandlers({
-            paste(e, v) {
-              const files = [...(e.clipboardData?.files ?? [])];
-              if (!files.length) return false;
-              e.preventDefault();
-              void attachFiles(v, files);
-              return true;
-            },
-            drop(e, v) {
-              if (isForImport(e.dataTransfer)) { e.preventDefault(); importDropped(e.dataTransfer!); return true; }
-              const files = [...(e.dataTransfer?.files ?? [])];
-              const dragged = (e.dataTransfer?.getData(ENTRY_DND) ?? '').split(' ').flatMap((id) => getEntry(id) ?? []);
-              const links = dragged.flatMap((x) => (x.kind === 'folder' ? [] : [`${x.kind === 'file' ? '!' : ''}[[${getIndex().linkText(x)}]]`]));
-              if (!files.length && !links.length) return dragged.length > 0;
-              e.preventDefault();
-              const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.doc.length;
-              v.dispatch({ selection: { anchor: Math.max(pos, splitFrontmatter(v.state.doc.toString())?.to ?? 0) } });
-              v.focus();
-              if (files.length) void attachFiles(v, files);
-              else v.dispatch(v.state.replaceSelection(links.join('\n')), { userEvent: 'input.drop' });
-              return true;
-            },
-          }),
+          files,
+          cellSetup.of(() => files),
         ],
       }),
     });

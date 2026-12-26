@@ -1,4 +1,4 @@
-import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { codeFolding, foldGutter, foldKeymap, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
@@ -6,12 +6,14 @@ import { Compartment, EditorSelection, EditorState, type Extension, Prec } from 
 import { EditorView, drawSelection, dropCursor, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { classHighlighter } from '@lezer/highlight';
 import type { HydrateContext } from '../markdown/hydrate';
+import { getSettings } from '../vault/store';
 import type { EditorMode, Settings } from '../vault/types';
 import { noteCompletion } from './autocomplete';
 import { WRAP_KEYS, noteKeymap } from './commands';
-import { editorTracking, noteContext } from './context';
+import { editorTracking, noteContext, sameCell } from './context';
 import { noteLanguage } from './grammar';
-import { livePreview, sourceStyling } from './livePreview';
+import { cellSetup } from '../tables/view';
+import { inlinePreview, livePreview, sourceStyling } from './livePreview';
 
 export const modeSlot = new Compartment();
 export const optionSlot = new Compartment();
@@ -46,31 +48,46 @@ const pasteLink = EditorView.domEventHandlers({
   },
 });
 
+const basicKeys = [...historyKeymap, ...foldKeymap, ...defaultKeymap.filter((k) => k.key !== 'Mod-i' && k.key !== 'Mod-Enter' && k.key !== 'Mod-Alt-\\')];
+const writing: Extension = [
+  editorTracking,
+  drawSelection(),
+  EditorView.lineWrapping,
+  noteLanguage,
+  noteLanguage.language.data.of({ closeBrackets: { brackets: ['(', '[', '{', '"', '`'] } }),
+  syntaxHighlighting(classHighlighter),
+  closeBrackets(),
+  wrapSelection,
+  pasteLink,
+  noteCompletion,
+];
+
+/** The editor in a table cell: links, formatting and suggestions work as in the note, blocks do not. */
+const cellExtensions = (settings: Settings): Extension => [
+  writing,
+  history(),
+  keymap.of([...noteKeymap.filter((k) => /^Mod-/.test(k.key ?? '')), ...closeBracketsKeymap, ...basicKeys]),
+  inlinePreview,
+  optionExtension({ ...settings, lineNumbers: false }),
+];
+
 export function editorExtensions(ctx: HydrateContext, mode: EditorMode, settings: Settings): Extension {
   return [
-    editorTracking,
+    writing,
+    cellSetup.of(() => cellExtensions(getSettings())),
     noteContext.of(ctx),
-    history(),
-    drawSelection(),
+    history({ joinToEvent: (tr, adjacent) => adjacent || !!tr.annotation(sameCell) }),
     dropCursor(),
     EditorState.allowMultipleSelections.of(true),
     indentUnit.of('    '),
     EditorState.tabSize.of(4),
-    EditorView.lineWrapping,
-    noteLanguage,
-    noteLanguage.language.data.of({ closeBrackets: { brackets: ['(', '[', '{', '"', '`'] } }),
-    syntaxHighlighting(classHighlighter),
-    closeBrackets(),
-    wrapSelection,
-    pasteLink,
-    noteCompletion,
     search({ top: true }),
     highlightSelectionMatches({ minSelectionLength: 3 }),
     codeFolding({ placeholderText: '…' }),
     foldGutter({ openText: '⌄', closedText: '›' }),
     placeholder(matchMedia('(pointer: coarse)').matches ? 'Start writing' : 'Start writing, or press Cmd/Ctrl+P for commands'),
     Prec.high(keymap.of(noteKeymap)),
-    keymap.of([...closeBracketsKeymap, ...completionKeymap, ...searchKeymap.filter((k) => k.key !== 'Mod-Alt-g' && k.key !== 'Alt-g'), ...historyKeymap, ...foldKeymap, ...defaultKeymap.filter((k) => k.key !== 'Mod-i' && k.key !== 'Mod-Enter' && k.key !== 'Mod-Alt-\\')]),
+    keymap.of([...closeBracketsKeymap, ...searchKeymap.filter((k) => k.key !== 'Mod-Alt-g' && k.key !== 'Alt-g'), ...basicKeys]),
     modeSlot.of(modeExtension(mode)),
     optionSlot.of(optionExtension(settings)),
   ];
