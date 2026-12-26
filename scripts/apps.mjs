@@ -10,7 +10,7 @@ import { readIds, root, stop } from './cloudflare.mjs';
 export const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 
 /** RELEASES, RELEASE_KEY and SHELL, as shared/release.ts has them. */
-export const releaseSettings = Object.fromEntries([...readFileSync(join(root, 'shared/release.ts'), 'utf8').matchAll(/^export const (RELEASES|RELEASE_KEY|SHELL) = (?:'([^']+)'|(\d+));/gm)].map(([, name, text, number]) => [name, text ?? Number(number)]));
+export const releaseSettings = Object.fromEntries([...readFileSync(join(root, 'shared/release.ts'), 'utf8').matchAll(/^export const (RELEASES|RELEASE_KEY|SHELL|NEEDS_SHELL) = (?:'([^']+)'|(\d+));/gm)].map(([, name, text, number]) => [name, text ?? Number(number)]));
 
 /** Runs a tool and stops the build with its own message if it fails. */
 export function run(cmd, args, options = {}) {
@@ -84,7 +84,7 @@ export function describeServer(files, headers) {
 }
 
 /** Turns a folder from buildInterface into a release: one zip, and a signed note that says what is in it. src/lib/release.ts reads both. */
-export function packRelease(dir, { version: v, notes, date, shell = releaseSettings.SHELL }, privateKey) {
+export function packRelease(dir, { version: v, notes, date, shell = releaseSettings.NEEDS_SHELL }, privateKey) {
   const files = Object.fromEntries(listFiles(dir).map((f) => [relative(dir, f), readFileSync(f)]).sort(([a], [b]) => (a < b ? -1 : 1)));
   // A fixed date, so the same files always give the same zip.
   const zip = zipSync(files, { level: 9, mtime: new Date(2026, 0, 1) });

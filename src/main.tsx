@@ -1,7 +1,7 @@
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { commitAll } from './editor/hub';
-import { failedVersion, tell } from './lib/native';
+import { failedVersion, native, tell } from './lib/native';
 import { Gate } from './ui/Gate';
 import { Shell, Toasts } from './ui/Shell';
 import { command, openDaily } from './ui/actions';
@@ -10,7 +10,7 @@ import { setupPwa } from './ui/pwa';
 import { applyLook, applySavedLook } from './ui/theme';
 import { toast } from './ui/ui';
 import { WELCOME } from './ui/welcome';
-import { openEntry, restoreWorkspace } from './ui/workspace';
+import { openEntry, recoverWorkspace, restoreWorkspace } from './ui/workspace';
 import { createNote } from './vault/ops';
 import { setNoticeHandler, start, useSession } from './vault/session';
 import { useVault } from './vault/store';
@@ -58,7 +58,7 @@ function App() {
     // The first screen is there, so the apps know that this version starts.
     tell('ready');
     reportFailedUpdate();
-    void start();
+    void (native ? recoverWorkspace() : Promise.resolve()).then(start);
   }, []);
   return <>{open ? <Shell /> : <Gate />}<Toasts /></>;
 }

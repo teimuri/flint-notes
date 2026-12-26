@@ -497,6 +497,8 @@ details[open] > summary.callout-title::after { rotate: 45deg; }
 .dialog-picker { margin-top: 11vh; }
 .dialog-picker .dialog-body { padding: 0; gap: 0; }
 input.picker-input { min-height: 48px; padding: 0 18px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; font-size: 16px; outline: none; flex: none; }
+.picker-field { display: block; flex: none; }
+.picker-field .picker-input { width: 100%; font-weight: 600; }
 .picker-list { overflow: auto; padding: 6px; max-height: min(440px, 58vh); overscroll-behavior: contain; }
 .picker-row { display: flex; align-items: center; gap: 12px; padding: 7px 12px; border-radius: 6px; cursor: pointer; }
 .picker-row.is-active { background: var(--bg-active); }

@@ -159,6 +159,7 @@ export function parseNote(body: string): ParsedNote {
 /** Heading text as it appears once formatted, used for outlines and anchors. */
 export function plainHeading(text: string): string {
   return text
+    .replace(/<\/?[a-z][^<>]*>/gi, '')
     .replace(/!?\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g, (_, t: string, a?: string) => a ?? t)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|__|==|~~|`)(.*?)\1/g, '$2')

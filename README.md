@@ -55,12 +55,27 @@ npm run deploy
 
 The full list is in Settings > Shortcuts.
 
+## Templates, parents and sub-content
+
+Notes in your Templates folder can be inserted into any note, and one of them can start every new note. Choose it in Settings > Files and templates > New notes. **Set up names, parents and sub-content** there makes a ready one: Flint then asks for a name and a parent for each new note, writes both into its properties, and lists the notes that name it as their parent.
+
+| In a template | Becomes |
+| --- | --- |
+| `{{title}}` | The name of the note |
+| `{{parent}}` | A link to the parent. Flint asks for a name and a parent when the template contains this |
+| `{{date}}`, `{{date:YYYY-MM-DD}}`, `{{time}}` | The date or time, in the form you choose |
+
+A `sub-content` code block lists the notes that name this one in their `Parents` property, with the first lines of each. A note that only links to this one is not listed.
+
+Templates from Obsidian keep working for these uses: Flint translates the common Templater commands for title, date and parent, and recognises a `dataviewjs` block that lists the notes with this one as their parent. It never runs code from a note. Other scripts stay visible as code.
+
 ## How it protects your notes
 
 - Your Master Password goes through Argon2id (64 MB) on your device. The result is split in two: one half unlocks the vault key, and the other proves to the server that it is you. The server stores only a hash of the second half.
 - The vault key is random. Your password and your recovery key each hold a locked copy of it, so changing the password never re-encrypts your notes.
 - Notes, titles, folders, tags, properties, file names, and settings are compressed, padded, and encrypted with AES-256-GCM. Each image or PDF has its own key.
 - The offline copy on your device, and drafts that have not been sent yet, are encrypted the same way.
+- The Mac and Android apps stay unlocked until you choose Lock, also after a restart. For this they keep the vault key and the sign-in proof on that device, encrypted with a key in the Mac's Keychain or Android's Keystore. Your password is not stored, and nothing about this is sent to the server. You can turn it off in Settings > Security. A browser has no safe place for a key, so the web version always asks for your password.
 
 **What the server can still see:** how many items you have, their approximate sizes, when they change, which items are in the Trash, and your IP address.
 
@@ -109,6 +124,8 @@ worker/      The API: sign-in, notes, storage manager, updates from a browser
 migrations/  Database tables
 src/lib      Encryption, API client, local cache, setup and updates in a Cloudflare account
 src/vault    Notes, links, sync, search, import and export
+src/templates Templates, and the questions for a new note
+src/dataview Lists of notes inside a note, such as sub-content
 src/editor   Live Preview editor
 src/markdown Rendering for Reading Mode and embeds
 src/ui       Screens
@@ -124,7 +141,7 @@ npm run release -- 1.5.1 "What is new"
 
 This runs the checks, pushes the code to `main`, and publishes a signed package that every copy of Flint then offers. It needs `release-key.pem`, the private half of `RELEASE_KEY` in `shared/release.ts`. **Keep that file safe and private.** Without it, nobody's copy accepts your releases. Anyone who has it can publish updates in your name.
 
-If you change the server in a way that older apps cannot work with, raise `SERVER_REVISION` in `shared/api.ts`. If `src/lib/native.ts` starts to need something that older Mac or Android apps cannot do, raise `SHELL` in `shared/release.ts`.
+If you change the server in a way that older apps cannot work with, raise `SERVER_REVISION` in `shared/api.ts`. If the Mac and Android apps learn something new, raise `SHELL` in `shared/release.ts` and let the interface check it, as `src/vault/stay.ts` does. Raise `NEEDS_SHELL` only if the interface no longer works in older apps.
 
 To publish releases from your own copy of this project, change `RELEASES` and `RELEASE_KEY` in `shared/release.ts`, and make a key with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out release-key.pem`.
 

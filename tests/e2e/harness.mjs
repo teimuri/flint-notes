@@ -127,6 +127,31 @@ export async function writeNote(page, name, body) {
   if (body !== undefined) await paste(page, body);
 }
 
+/* ---- Notes made from a template that asks for a name and a parent ---- */
+const nameBox = (page) => page.getByLabel('Name of the new note');
+export const noteTemplate = (page) => page.locator('.setting', { hasText: 'Every new note starts from it' }).locator('input');
+export async function fileSettings(page) { await page.keyboard.press('ControlOrMeta+,'); await page.getByRole('button', { name: 'Files and templates' }).click(); }
+export async function useStarterTemplate(page) {
+  await fileSettings(page);
+  await page.getByRole('button', { name: 'Set up names, parents and sub-content' }).click();
+  await until(async () => (await noteTemplate(page).inputValue()) === 'Note template', 'the new template is chosen');
+}
+export async function askForNote(page) {
+  await page.keyboard.press('ControlOrMeta+Alt+n');
+  await nameBox(page).waitFor();
+  await until(() => nameBox(page).evaluate((n) => n === document.activeElement), 'the name can be typed at once');
+}
+/** Makes a note with the keyboard only: name, Enter, part of the parent's name, Enter. Then types its text. */
+export async function makeNote(page, name, parent = '', text = '') {
+  await askForNote(page);
+  await page.keyboard.type(name); await page.keyboard.press('Enter');
+  if (parent) { await page.keyboard.type(parent); await page.locator('.picker-row.is-active', { hasText: parent }).waitFor(); }
+  await page.keyboard.press('Enter');
+  await until(async () => (await page.locator('.pane.is-focused textarea.note-title').inputValue()) === name, `"${name}" opens`);
+  await until(() => page.evaluate(() => !!document.activeElement.closest('.cm-content')), 'the cursor is in the text');
+  if (text) await page.keyboard.type(text);
+}
+
 export function suite(name) {
   const results = [];
   const state = { page: null };

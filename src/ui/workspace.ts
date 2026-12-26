@@ -1,5 +1,7 @@
 /** Tabs and split panes. Saved per device; it stores only random ids, never titles. */
 import { create } from 'zustand';
+import { cache } from '../lib/idb';
+import { startNote } from '../templates/startNote';
 import { getIndex } from '../vault/linkIndex';
 import { createFromLink } from '../vault/ops';
 import { getEntry, getSettings } from '../vault/store';
@@ -12,7 +14,8 @@ export interface Leaf { type: 'leaf'; id: string; tabs: Tab[]; active: string }
 export interface Split { type: 'split'; id: string; dir: 'row' | 'col'; children: Layout[]; sizes: number[] }
 export type Layout = Leaf | Split;
 export type Side = 'left' | 'right' | 'top' | 'bottom';
-export interface Reveal { sub?: string; from?: number; to?: number }
+/** With `write`, the cursor goes to `from` to start typing there, and the page only scrolls if it has to. */
+export interface Reveal { sub?: string; from?: number; to?: number; write?: boolean }
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 const newTab = (view: View = { type: 'empty' }): Tab => ({ id: newId(), view, back: [], forward: [] });
@@ -108,8 +111,13 @@ export function openLink(href: string, fromId: string, o: OpenOptions = {}): voi
   const sub = hash < 0 ? '' : href.slice(hash);
   const index = getIndex();
   const entry = target ? index.resolve(target, fromId) : getEntry(fromId);
-  const id = entry?.id ?? createFromLink(target, fromId).id;
-  openEntry(id, { ...o, reveal: sub ? { sub } : undefined });
+  if (entry) openEntry(entry.id, { ...o, reveal: sub ? { sub } : undefined });
+  else createLinked(target, fromId, o);
+}
+/** Creates the note a link asks for, from the template for new notes if there is one. */
+export function createLinked(target: string, fromId?: string, o: OpenOptions = {}): void {
+  const name = target.replace(/\.md$/i, '').split('/').pop();
+  startNote({ name, from: fromId }, (_, body) => openEntry(createFromLink(target, fromId, body).id, o));
 }
 export const eventOptions = (e: { metaKey?: boolean; ctrlKey?: boolean; button?: number; altKey?: boolean; shiftKey?: boolean }): OpenOptions =>
   (e.metaKey || e.ctrlKey) && e.altKey ? { split: 'row' } : e.metaKey || e.ctrlKey || e.button === 1 ? { newTab: true } : {};
@@ -232,11 +240,26 @@ export function closeMissing(): void {
 }
 
 const KEY = 'flint.workspace';
-export function storeWorkspace(): void { const { root, focus } = useWorkspace.getState(); localStorage.setItem(KEY, JSON.stringify({ root, focus })); }
+type Saved = WorkspaceState & { at?: number };
+const snapshot = (): Saved => { const { root, focus } = useWorkspace.getState(); return { root, focus, at: Date.now() }; };
+export function storeWorkspace(): void { localStorage.setItem(KEY, JSON.stringify(snapshot())); }
+/** For quitting: Apple's engine writes localStorage to the disk a moment later, which can be too late. This is stored when it returns. */
+export async function storeWorkspaceNow(): Promise<void> {
+  storeWorkspace();
+  await cache.set(KEY, snapshot()).catch(() => {});
+}
+/** Runs before restoreWorkspace, and brings back what the last quit stored if localStorage missed it. */
+export async function recoverWorkspace(): Promise<void> {
+  try {
+    const kept = await cache.get<Saved>(KEY);
+    const known = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
+    if (kept && (kept.at ?? 0) > (known?.at ?? 0)) localStorage.setItem(KEY, JSON.stringify(kept));
+  } catch { /* the tabs from before that open instead */ }
+}
 export function restoreWorkspace(): void {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as WorkspaceState | null;
-    if (saved?.root && leaves(saved.root).length) useWorkspace.setState(saved);
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
+    if (saved?.root && leaves(saved.root).length) useWorkspace.setState({ root: saved.root, focus: saved.focus });
   } catch { /* start with one empty pane */ }
   closeMissing();
   let timer: ReturnType<typeof setTimeout>;

@@ -6,10 +6,12 @@ import { syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
 import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common';
+import { readView } from '../dataview/query';
 import { calloutStyle } from '../markdown/callouts';
 import { splitFrontmatter } from '../markdown/parse';
 import { getIndex } from '../vault/linkIndex';
 import { hasFocused, noteContext, pointerDown, vaultChanged } from './context';
+import { readInlineHtml } from './inlineHtml';
 import { CheckboxWidget, CodeHeadWidget, DiagramWidget, EmbedWidget, MathWidget, RemoteImageWidget, RenderedWidget, RuleWidget, TextWidget } from './widgets';
 
 const hide = Decoration.replace({});
@@ -88,9 +90,17 @@ function buildBlocks(state: EditorState): DecorationSet {
       }
       case 'FencedCode': {
         const info = node.getChild('CodeInfo');
-        if (!info || state.sliceDoc(info.from, info.to).trim().toLowerCase() !== 'mermaid') break;
+        if (!info) break;
+        const lang = state.sliceDoc(info.from, info.to).trim().toLowerCase();
         const text = node.getChild('CodeText');
         const source = text ? state.sliceDoc(text.from, text.to) : '';
+        if (readView(lang, source)) {
+          const widget = new RenderedWidget(state.sliceDoc(from, to), 'view');
+          if (touches(state, from, to)) below(to, widget);
+          else replace(from, to, widget);
+          break;
+        }
+        if (lang !== 'mermaid') break;
         if (!source.trim()) break;
         if (touches(state, from, to)) below(to, new DiagramWidget(source, true));
         else replace(from, to, new DiagramWidget(source, false));
@@ -158,6 +168,7 @@ function buildInline(view: EditorView, live: boolean): DecorationSet {
     const missing = target !== '' && !getIndex().resolve(target, noteId);
     return mark(`lp-link internal-link${missing ? ' is-missing' : ''}${extra}`, { 'data-href': href });
   };
+  const shownTags = new Set<number>();
   const seenLines = new Set<string>();
   const addLine = (at: number, deco: Decoration, key: string) => {
     if (seenLines.has(`${at}:${key}`)) return;
@@ -322,7 +333,16 @@ function buildInline(view: EditorView, live: boolean): DecorationSet {
       case 'BlockMath': eachLine(from, to, (at) => addLine(at, lineClass('lp-source'), 'src')); return;
       case 'Table': eachLine(from, to, (at) => addLine(at, lineClass('lp-table-source'), 'table')); return;
       case 'Frontmatter': eachLine(from, to, (at) => addLine(at, lineClass('lp-frontmatter'), 'fm')); return;
-      case 'HTMLTag': add(from, to, mark('lp-source')); return;
+      case 'HTMLTag': {
+        if (shownTags.has(from)) return;
+        const html = live ? readInlineHtml(state, ref.node) : null;
+        if (!html || touches(state, from, html.closing.to)) { add(from, to, mark('lp-source')); return; }
+        shownTags.add(html.closing.from);
+        add(from, to, hide);
+        add(to, html.closing.from, Decoration.mark({ tagName: html.tag, attributes: html.style ? { style: html.style } : undefined }));
+        add(html.closing.from, html.closing.to, hide);
+        return;
+      }
     }
   };
 

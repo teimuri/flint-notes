@@ -129,42 +129,11 @@ describe('Trash', () => {
   });
 });
 
-describe('daily notes and templates', () => {
-  it('fills placeholders, including custom formats', () => {
-    const at = new Date(2026, 11, 5, 9, 7);
-    expect(ops.fillTemplate('{{title}} {{date}} {{time}} {{date:dddd D MMMM}} {{other}}', 'T', at)).toBe('T 2026-12-05 09:07 Saturday 5 December {{other}}');
-  });
-
-  it('creates each daily note once, from its template', () => {
-    ops.createNote({ name: 'Daily', folder: ops.ensureFolder('Templates'), body: '---\ntags: [daily]\n---\n# {{title}}\n' });
-    updateSettings({ dailyTemplate: 'Daily' });
-    const day = new Date(2026, 0, 2);
-    const a = ops.dailyNote(day);
-    expect(a.created).toBe(true);
-    expect(getIndex().path(a.note.id)).toBe('Daily Notes/2026-01-02');
-    expect(a.note.body).toContain('# 2026-01-02');
-    expect(a.note.body).toMatch(/^---\ntags: \[daily\]\n---\n/);
-    expect(ops.dailyNote(day)).toMatchObject({ created: false, note: { id: a.note.id } });
-  });
-
-  it('merges template properties into a note that already has some', () => {
-    const r = ops.applyTemplate('---\ntags: [a]\nkeep: 1 # why\n---\nHello world', 26 + 6, '---\ntags: [b]\nkeep: 2\nnew: x\n---\nT', 't');
-    expect(r.body).toContain('keep: 1 # why');
-    expect(r.body).toContain('new: x');
-    expect(getIndexTags(r.body)).toEqual(['a', 'b']);
-    expect(r.body.replace(/^---[\s\S]*?---\n/, '')).toHaveLength('Hello world'.length + 1);
-  });
-});
-
-function getIndexTags(text: string): string[] {
-  const n = ops.createNote({ name: 'tmp', body: text });
-  return getIndex().parsed.get(n.id)!.tags.map((t) => t.tag);
-}
-
-describe('settings', () => {
-  it('replaces the old standard accent colour, and keeps one that was chosen', () => {
-    expect(completeSettings({ accent: '#8b7cf6', theme: 'light' })).toMatchObject({ accent: DEFAULT_SETTINGS.accent, theme: 'light', cloudflareKey: '' });
-    expect(completeSettings({}).accent).toBe(DEFAULT_SETTINGS.accent);
-    expect(completeSettings({ accent: '#336699' }).accent).toBe('#336699');
-  });
+it('keeps a title property in step with the name, unless it says something else', () => {
+  const same = ops.createNote({ name: 'Old', body: '---\ntitle: Old\nother: 1 # why\n---\nText' });
+  const own = ops.createNote({ name: 'Plain', body: '---\ntitle: A longer title\n---\n' });
+  ops.renameEntry(same.id, 'New');
+  ops.renameEntry(own.id, 'Simple');
+  expect(body(same.id)).toBe('---\ntitle: New\nother: 1 # why\n---\nText');
+  expect(body(own.id)).toContain('title: A longer title');
 });

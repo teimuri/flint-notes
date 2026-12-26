@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs';
 import { testKey } from '../services.mjs';
 import { launch, prepareTemplate, startServer } from './harness.mjs';
 
-const GROUPS = ['editor', 'devices', 'workspace', 'organize', 'access', 'phone', 'update'];
+const GROUPS = ['editor', 'devices', 'workspace', 'organize', 'templates', 'dataview', 'access', 'phone', 'update'];
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const started = Date.now();
 const build = process.argv.includes('--no-build') ? Promise.resolve(0)

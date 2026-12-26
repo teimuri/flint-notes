@@ -55,10 +55,11 @@ export function NoteView({ tabId, leafId, noteId, mode }: { tabId: string; leafI
       const max = view.state.doc.length;
       const anchor = Math.min(from, max);
       const head = Math.min(r.to ?? from, max);
-      view.dispatch({ selection: { anchor: head, head: anchor }, effects: EditorView.scrollIntoView(anchor, { y: r.to ? 'center' : 'start', yMargin: 24 }), userEvent: 'select.reveal' });
+      const y = r.to ? 'center' : r.write ? 'nearest' : 'start';
+      view.dispatch({ selection: { anchor: head, head: anchor }, effects: EditorView.scrollIntoView(anchor, { y, yMargin: 24 }), userEvent: 'select.reveal' });
       view.focus();
       // Blocks above may still be measured or loading, so settle once more.
-      setTimeout(() => { if (editor.current === view && view.state.selection.main.head === anchor) view.dispatch({ effects: EditorView.scrollIntoView(anchor, { y: r.to ? 'center' : 'start', yMargin: 24 }) }); }, 120);
+      setTimeout(() => { if (editor.current === view && view.state.selection.main.head === anchor) view.dispatch({ effects: EditorView.scrollIntoView(anchor, { y, yMargin: 24 }) }); }, 120);
       return;
     }
     const line = current.body.slice(0, from).split('\n').length - 1;

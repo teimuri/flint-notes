@@ -8,6 +8,7 @@ import { Cloudflare, CloudflareError, type Step, appTransport } from '../../lib/
 import { type Proxy, getProxy, native, setProxy } from '../../lib/native';
 import { type Offer, type Opened, type Standing, checkForUpdate } from '../../lib/release';
 import { changeVault, start, useSession } from '../../vault/session';
+import { staysUnlocked } from '../../vault/stay';
 import { getSettings, updateSettings, useVault } from '../../vault/store';
 import { flush, unsavedCount } from '../../vault/sync';
 import { useSubmit } from '../gateParts';
@@ -108,7 +109,7 @@ function UpdateDialog({ offer, onDone }: { offer: Offer; onDone: () => void }) {
     return (
       <Dialog title="Update finished" className="dialog-small">
         <p>{offer.server ? `Version ${offer.version} is on ${what}.` : `Version ${offer.version} is ready.`} Your notes were not touched.</p>
-        {restarts && <p className="muted">Flint restarts to show the new version, and asks for your password.</p>}
+        {restarts && <p className="muted">Flint restarts to show the new version{staysUnlocked() ? '' : ', and asks for your password'}.</p>}
         <div className="dialog-actions">{restarts ? <button className="button is-primary" onClick={() => { commitAll(); void flush().finally(restart); }}>Restart Flint</button> : <button className="button is-primary" onClick={closeDialog}>Done</button>}</div>
       </Dialog>
     );

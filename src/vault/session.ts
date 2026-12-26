@@ -1,12 +1,14 @@
-/** Setup, unlock, recovery and lock. The vault key exists only in this page's memory while unlocked. */
+/** Setup, unlock, recovery and lock. The vault key exists only in this page's memory while unlocked, and in the Mac and Android apps where stay.ts puts it. */
 import { create } from 'zustand';
 import type { KdfParams, SessionResponse, StatusResponse } from '@shared/api';
 import { ApiError, api, apiBase, setToken } from '../lib/api';
 import {
   type UnlockSecrets, WrongKeyError, importVaultKey, newKdf, newRecoveryKey, newVaultKey, secretsFromPassword, secretsFromRecoveryKey, unwrapVaultKey, wrapVaultKey,
 } from '../lib/crypto';
+import { fromBase64, toBase64 } from '../lib/bytes';
 import { cache } from '../lib/idb';
 import { native, useServer } from '../lib/native';
+import { forgetKey, keepKey, keptKey } from './stay';
 import { startSync, stopSync } from './sync';
 
 /** 'welcome' is a new app that has no server yet; 'returning' is one that has notes but does not know its server. */
@@ -27,6 +29,7 @@ let notice: (message: string, noteId?: string) => void = () => {};
 export const setNoticeHandler = (fn: typeof notice): void => { notice = fn; };
 
 const LOCK_NOTE = 'flint.lockNote';
+const CHANGED = 'Your password was changed on another device. Sign in with the new one.';
 
 /** A server this app has just made. The code lets only this app create the vault there, and is forgotten once it has. */
 interface NewServer { url: string; code: string; notBefore: number }
@@ -47,6 +50,7 @@ export async function moveIn(server: { url: string; code: string | null; freshAd
 /** Forgets which server this app uses. The encrypted copy on this device stays until another vault is opened. */
 export async function leaveServer(): Promise<void> {
   localStorage.removeItem(NEW_SERVER);
+  await forgetKey();
   await useServer('');
 }
 
@@ -92,19 +96,56 @@ export async function start(): Promise<void> {
     kdf = status.kdf;
     const local = await cache.get<LocalVault>('vault');
     if (local && local.vaultId !== status.vaultId) await cache.clear();
-    useSession.setState({ phase: 'locked', message });
+    if (!await reopen(status.vaultId, true)) useSession.setState((s) => ({ phase: 'locked', message: message || s.message }));
   } catch (err) {
     const local = await cache.get<LocalVault>('vault').catch(() => undefined);
     if (local) {
       kdf = local.kdf;
-      useSession.setState({ phase: 'locked', message: message || "You're offline. You can still unlock the copy on this device." });
+      if (!await reopen(local.vaultId, false)) useSession.setState({ phase: 'locked', message: message || "You're offline. You can still unlock the copy on this device." });
     } else {
       useSession.setState({ phase: 'unreachable', message: err instanceof Error ? err.message : 'The server could not be reached' });
     }
   }
 }
 
-async function openVault(rawKey: Uint8Array<ArrayBuffer>, secrets: UnlockSecrets, online: boolean): Promise<void> {
+/** Opens the vault with the key this app kept, if it did. False when the password is needed after all. */
+async function reopen(vaultId: string, online: boolean): Promise<boolean> {
+  const kept = await keptKey();
+  if (!kept) return false;
+  if (kept.vaultId !== vaultId) { await forgetKey(); return false; }
+  if (online) {
+    try {
+      const session = await api.login({ auth: kept.auth });
+      setToken(session.token);
+      await remember(session, kdf!);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        await forgetKey();
+        useSession.setState({ message: CHANGED });
+        return false;
+      }
+      // The server can't be asked right now. The copy on this device opens anyway and catches up later.
+      online = false;
+    }
+  }
+  try {
+    await openVault(fromBase64(kept.key), kept, online);
+    return true;
+  } catch (err) {
+    if (err instanceof WrongKeyError) await forgetKey();
+    useSession.setState({ message: err instanceof Error ? err.message : 'The vault could not be opened' });
+    return false;
+  }
+}
+
+/** After the password or the recovery key was entered: the Mac and Android apps keep the key from here on. */
+async function openAndKeep(rawKey: Uint8Array<ArrayBuffer>, secrets: UnlockSecrets, online: boolean): Promise<void> {
+  const vaultId = (await cache.get<LocalVault>('vault').catch(() => undefined))?.vaultId;
+  if (vaultId) await keepKey({ vaultId, key: toBase64(rawKey), auth: secrets.auth });
+  await openVault(rawKey, secrets, online);
+}
+
+async function openVault(rawKey: Uint8Array<ArrayBuffer>, secrets: Pick<UnlockSecrets, 'auth'>, online: boolean): Promise<void> {
   const key = await importVaultKey(rawKey);
   rawKey.fill(0);
   useSession.setState({ phase: 'opening', message: '', loaded: 0 });
@@ -113,7 +154,7 @@ async function openVault(rawKey: Uint8Array<ArrayBuffer>, secrets: UnlockSecrets
     online,
     signIn: async () => { setToken((await api.login({ auth: secrets.auth })).token); },
     onNotice: (m, id) => notice(m, id),
-    onSignedOut: () => void lock('Your password was changed on another device. Sign in with the new one.'),
+    onSignedOut: () => void lock(CHANGED),
     onProgress: (loaded) => useSession.setState({ loaded }),
   });
   useSession.setState({ phase: 'open' });
@@ -144,7 +185,7 @@ export async function createVault(setupToken: string, password: string, recovery
   setToken(session.token);
   await cache.clear();
   await remember(session, params);
-  await openVault(raw, byPassword, true);
+  await openAndKeep(raw, byPassword, true);
 }
 
 export async function unlock(password: string): Promise<void> {
@@ -163,7 +204,7 @@ export async function unlock(password: string): Promise<void> {
     setToken(session.token);
     const raw = await unwrapVaultKey(session.wrappedKey, secrets.wrapKey);
     await remember(session, kdf);
-    await openVault(raw, secrets, true);
+    await openAndKeep(raw, secrets, true);
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 0) throw err;
     const local = await cache.get<LocalVault>('vault');
@@ -174,7 +215,7 @@ export async function unlock(password: string): Promise<void> {
     } catch (e) {
       throw e instanceof WrongKeyError ? new Error('That password is not correct') : e;
     }
-    await openVault(raw, secrets, false);
+    await openAndKeep(raw, secrets, false);
   }
 }
 
@@ -200,7 +241,7 @@ async function replacePassword(raw: Uint8Array<ArrayBuffer>, password: string, p
   kdf = params;
   setToken(session.token);
   await remember(session, params);
-  if (open) await openVault(raw, secrets, true);
+  if (open) await openAndKeep(raw, secrets, true);
   else {
     raw.fill(0);
     // The running session signs in with the old password if its token expires, so reopen with the new one.
@@ -222,11 +263,12 @@ export async function replaceRecoveryKey(password: string): Promise<string> {
 }
 
 let locking = false;
-/** Saves what it can, then reloads the page so no decrypted text or key survives in memory. */
+/** Saves what it can, then reloads the page so no decrypted text or key survives in memory. The app forgets its copy of the key, too. */
 export async function lock(message = ''): Promise<void> {
   if (locking) return;
   locking = true;
   try {
+    await forgetKey();
     await stopSync();
     await Promise.race([api.logout(), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
   } finally {

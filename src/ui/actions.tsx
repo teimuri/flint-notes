@@ -9,6 +9,9 @@ import { commitAll, currentEditor, editBody, editorFor } from '../editor/hub';
 import { setProperty } from '../markdown/properties';
 import { formatDate } from '../lib/dates';
 import { addAttachment } from '../vault/attachments';
+import { splitFrontmatter } from '../markdown/parse';
+import { askFor, startNote } from '../templates/startNote';
+import { applyTemplate, dailyNote } from '../templates/templates';
 import { getIndex } from '../vault/linkIndex';
 import * as ops from '../vault/ops';
 import { lock } from '../vault/session';
@@ -41,10 +44,14 @@ function currentFolder(): string | null {
   return id ? (getIndex().parent.get(id) ?? null) : null;
 }
 
-export function newNote(folder: string | null = currentFolder(), o: ws.OpenOptions = {}): void {
-  const note = ops.createNote({ folder });
-  ws.openEntry(note.id, { ...o, mode: getSettings().defaultMode === 'read' ? 'live' : undefined });
-  useUi.setState({ renaming: `title:${note.id}` });
+/** Without a name the title is ready to type in, unless a template already asked for it. */
+export function newNote(folder: string | null = currentFolder(), o: ws.OpenOptions = {}, wanted?: string): void {
+  startNote({ name: wanted, folder, from: ws.activeNoteId() }, (name, body, filled) => {
+    const note = ops.createNote({ name, folder, body });
+    const start = filled && name ? { from: splitFrontmatter(note.body)?.to ?? 0, write: true } : undefined;
+    ws.openEntry(note.id, { ...o, reveal: start, mode: getSettings().defaultMode === 'read' ? 'live' : undefined });
+    if (!name) useUi.setState({ renaming: `title:${note.id}` });
+  });
 }
 export function newFolder(parent: string | null = null): void {
   const folder = ops.createFolder('New folder', parent);
@@ -52,7 +59,7 @@ export function newFolder(parent: string | null = null): void {
   useUi.setState({ leftOpen: true, left: 'files', renaming: folder.id });
 }
 export function openDaily(date = new Date()): void {
-  const { note, created } = ops.dailyNote(date);
+  const { note, created } = dailyNote(date);
   ws.openEntry(note.id);
   if (created) toast(`Created ${note.name}`);
 }
@@ -78,13 +85,17 @@ export function applyTemplateTo(noteId: string, template: Note): void {
   if (note?.kind !== 'note') return;
   const view = editorFor(noteId);
   const at = view?.state.selection.main.head ?? note.body.length;
-  let cursor = 0;
-  editBody(noteId, (body) => {
-    const r = ops.applyTemplate(body, Math.min(at, body.length), template.body, note.name);
-    cursor = r.cursor;
-    return r.body;
+  // A note that has no name of its own yet gets asked for one, too.
+  askFor(template, { name: /^Untitled( \d+)?$/.test(note.name) ? undefined : note.name, self: noteId }, (name, parent) => {
+    if (name && name !== note.name) rename(noteId, name);
+    let cursor = 0;
+    editBody(noteId, (body) => {
+      const r = applyTemplate(body, Math.min(at, body.length), template.body, { title: getEntry(noteId)?.name ?? note.name, parent });
+      cursor = r.cursor;
+      return r.body;
+    });
+    if (view?.dom.isConnected) { view.dispatch({ selection: { anchor: Math.min(cursor, view.state.doc.length) }, scrollIntoView: true }); view.focus(); }
   });
-  if (view) { view.dispatch({ selection: { anchor: Math.min(cursor, view.state.doc.length) }, scrollIntoView: true }); view.focus(); }
 }
 
 export function rename(id: string, name: string): void {

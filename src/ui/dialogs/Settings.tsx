@@ -4,9 +4,11 @@ import type { StorageResponse } from '@shared/api';
 import { D1_DAILY_READS, D1_DAILY_WRITES, D1_DB_LIMIT_BYTES, SHARD_SOFT_CAP_BYTES } from '@shared/limits';
 import { api, usageToday } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/dates';
+import { addStarterTemplate } from '../../templates/templates';
 import { useIndex } from '../../vault/linkIndex';
 import { trashEntry, unusedAttachments } from '../../vault/ops';
 import { changePassword, replaceRecoveryKey } from '../../vault/session';
+import { canStay, setStaysUnlocked, staysUnlocked } from '../../vault/stay';
 import { updateSettings, useVault } from '../../vault/store';
 import { DEFAULT_SETTINGS, type EditorMode, type Settings } from '../../vault/types';
 import { COMMANDS, keyLabel } from '../actions';
@@ -107,8 +109,11 @@ function FilesSection({ s, set }: Props) {
       <Row label="Folder"><TextSetting value={s.dailyFolder} list="folders" placeholder="Top level" onSave={(v) => set({ dailyFolder: v })} /></Row>
       <Row label="Name format" help={`Today: ${formatDate(now, s.dailyFormat)}`}><TextSetting value={s.dailyFormat} onSave={(v) => set({ dailyFormat: v || DEFAULT_SETTINGS.dailyFormat })} /></Row>
       <Row label="Template" help="Name of the note to start from."><TextSetting value={s.dailyTemplate} list="notes" placeholder="None" onSave={(v) => set({ dailyTemplate: v })} /></Row>
+      <h3>New notes</h3>
+      <Row label="Template" help="Every new note starts from it. If it contains {{parent}}, Flint asks for a name and a parent first."><TextSetting value={s.noteTemplate} list="notes" placeholder="None" onSave={(v) => set({ noteTemplate: v })} /></Row>
+      {!s.noteTemplate && <button className="button" onClick={() => { const n = addStarterTemplate(); toast(`Added "${n.name}" to ${s.templateFolder || 'your notes'}. New notes start from it now.`); }}>Set up names, parents and sub-content</button>}
       <h3>Templates</h3>
-      <Row label="Folder" help="{{title}}, {{date}} and {{time}} are filled in when you insert one."><TextSetting value={s.templateFolder} list="folders" onSave={(v) => set({ templateFolder: v })} /></Row>
+      <Row label="Folder" help="{{title}}, {{date}}, {{time}} and {{parent}} are filled in when you insert one. Simple Templater templates from Obsidian work too."><TextSetting value={s.templateFolder} list="folders" onSave={(v) => set({ templateFolder: v })} /></Row>
       <Row label="{{date}} format" help={formatDate(now, s.dateFormat)}><TextSetting value={s.dateFormat} onSave={(v) => set({ dateFormat: v || DEFAULT_SETTINGS.dateFormat })} /></Row>
       <Row label="{{time}} format" help={formatDate(now, s.timeFormat)}><TextSetting value={s.timeFormat} onSave={(v) => set({ timeFormat: v || DEFAULT_SETTINGS.timeFormat })} /></Row>
       <h3>Attachments</h3>
@@ -129,6 +134,8 @@ function SecuritySection({ s, set }: Props) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState<string | null>(null);
   const [recovery, setRecovery] = useState('');
+  const [stay, setStay] = useState(staysUnlocked);
+  const [stayed] = useState(stay);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async (work: () => Promise<void>) => {
@@ -139,12 +146,15 @@ function SecuritySection({ s, set }: Props) {
   };
   return (
     <>
-      <Row label="Lock after inactivity" help="Locking removes the key and all decrypted notes from memory.">
+      {canStay && <Row label="Stay unlocked on this device" help={`Flint opens without your password, also after a restart, until you choose Lock. ${native === 'mac' ? "The Mac's Keychain" : "Android's Keystore"} protects the key, and your password is not stored. Anyone who can use this ${native === 'mac' ? 'Mac' : 'phone'} while it is unlocked can read your notes.${stay && !stayed ? ' Flint asks for the password once more, the next time it starts.' : ''}`}>
+        <Toggle value={stay} onChange={(on) => { setStay(on); void setStaysUnlocked(on); }} />
+      </Row>}
+      {!stay && <Row label="Lock after inactivity" help={`Locking removes the key and all decrypted notes from memory.${native && !canStay ? ' To stay unlocked, install the newest Flint app.' : ''}`}>
         <select value={s.autoLockMinutes} onChange={(e) => set({ autoLockMinutes: Number(e.target.value) })}>
           {[1, 5, 15, 30, 60, 240].map((n) => <option key={n} value={n}>{n < 60 ? `${n} minute${n === 1 ? '' : 's'}` : `${n / 60} hour${n === 60 ? '' : 's'}`}</option>)}
           <option value={0}>Never</option>
         </select>
-      </Row>
+      </Row>}
       <h3>Master Password</h3>
       {form !== 'password' ? <button className="button" onClick={() => { setForm('password'); setError(''); }}>Change password</button> : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (next) void submit(() => changePassword(current, next)); }}>

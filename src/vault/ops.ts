@@ -1,7 +1,5 @@
-/** Everything that changes the vault's structure: create, rename, move, Trash, daily notes, templates. */
-import { formatDate } from '../lib/dates';
-import { mergeFrontmatter } from '../markdown/properties';
-import { splitFrontmatter } from '../markdown/parse';
+/** Everything that changes the vault's structure: create, rename, move, Trash. */
+import { readProperties, setProperty } from '../markdown/properties';
 import { type ResolvedLink, type VaultIndex, getIndex } from './linkIndex';
 import { getEntry, getSettings, putItems, updateSettings } from './store';
 import type { Attachment, Entry, Folder, Note } from './types';
@@ -26,13 +24,17 @@ export function uniqueName(folder: string | null, name: string, kind: Entry['kin
   for (let i = 1; ; i++) if (!taken(folder, `${stem} ${i}${ext}`, kind, exceptId)) return `${stem} ${i}${ext}`;
 }
 
-export function createNote(o: { name?: string; folder?: string | null; body?: string; created?: number; modified?: number } = {}): Note {
+/** Text for a new note. A function gets the name the note ends up with, which can differ when the wanted one is taken. */
+export type NewBody = string | ((name: string) => string);
+
+export function createNote(o: { name?: string; folder?: string | null; body?: NewBody; created?: number; modified?: number } = {}): Note {
   const folder = o.folder ?? null;
   const now = Date.now();
+  const name = uniqueName(folder, cleanName(o.name ?? '') || 'Untitled', 'note');
+  const body = typeof o.body === 'function' ? o.body(name) : (o.body ?? '');
   const note: Note = {
-    kind: 'note', id: crypto.randomUUID(), rev: 0, trashedAt: null, folder,
-    name: uniqueName(folder, cleanName(o.name ?? '') || 'Untitled', 'note'),
-    body: (o.body ?? '').replace(/\r\n?/g, '\n'), created: o.created ?? now, modified: o.modified ?? now,
+    kind: 'note', id: crypto.randomUUID(), rev: 0, trashedAt: null, folder, name,
+    body: body.replace(/\r\n?/g, '\n'), created: o.created ?? now, modified: o.modified ?? now,
   };
   putItems([note], 'local');
   return note;
@@ -55,11 +57,11 @@ export function ensureFolder(path: string): string | null {
 }
 
 /** Creates the note a dangling link points to. Paths in the link create folders. */
-export function createFromLink(target: string, fromId?: string): Note {
+export function createFromLink(target: string, fromId?: string, body?: NewBody): Note {
   const clean = target.replace(/\.md$/i, '');
   const slash = clean.lastIndexOf('/');
   const folder = slash >= 0 ? ensureFolder(clean.slice(0, slash)) : fromId ? (getIndex().parent.get(fromId) ?? null) : null;
-  return createNote({ name: clean.slice(slash + 1), folder });
+  return createNote({ name: clean.slice(slash + 1), folder, body });
 }
 
 export function setBody(id: string, body: string): void {
@@ -118,7 +120,12 @@ export function renameEntry(id: string, name: string): number {
   const entry = getEntry(id);
   const clean = cleanName(name);
   if (!entry || !clean || clean === entry.name) return 0;
-  return changeWithLinks([{ ...entry, name: uniqueName(getIndex().parent.get(id) ?? null, clean, entry.kind, id) }]);
+  const links = changeWithLinks([{ ...entry, name: uniqueName(getIndex().parent.get(id) ?? null, clean, entry.kind, id) }]);
+  // A "title" property that repeats the name keeps doing so.
+  const now = getEntry(id);
+  const title = now?.kind === 'note' ? readProperties(now.body)?.properties.find((p) => p.key.toLowerCase() === 'title') : undefined;
+  if (now?.kind === 'note' && title?.value === entry.name) setBody(id, setProperty(now.body, title.key, now.name));
+  return links;
 }
 
 export function canMove(id: string, folder: string | null): boolean {
@@ -201,44 +208,6 @@ function isBelow(e: Entry, ancestor: string, byId: Map<string, Entry>): boolean 
 export function togglePin(id: string): void {
   const { pinned } = getSettings();
   updateSettings({ pinned: pinned.includes(id) ? pinned.filter((p) => p !== id) : [...pinned, id] });
-}
-
-export function fillTemplate(text: string, title: string, now = new Date()): string {
-  const { dateFormat, timeFormat } = getSettings();
-  return text.replace(/\{\{\s*(date|time|title)(?::([^}]+))?\s*\}\}/gi, (_, key: string, format?: string) => {
-    if (key.toLowerCase() === 'title') return title;
-    return formatDate(now, format?.trim() || (key.toLowerCase() === 'date' ? dateFormat : timeFormat));
-  });
-}
-
-export function templateNotes(): Note[] {
-  const index = getIndex();
-  const folder = index.findFolder(getSettings().templateFolder);
-  return folder ? index.notes.filter((n) => index.isInside(n.id, folder.id)) : [];
-}
-
-/** Combines a template with a note: properties are merged into the frontmatter and the text goes at the cursor. */
-export function applyTemplate(body: string, cursor: number, template: string, title: string): { body: string; cursor: number } {
-  const filled = fillTemplate(template, title);
-  const props = splitFrontmatter(filled);
-  const text = filled.slice(props?.to ?? 0);
-  const start = splitFrontmatter(body)?.to ?? 0;
-  const at = Math.max(cursor, start);
-  const content = body.slice(start, at) + text + body.slice(at);
-  const head = props ? mergeFrontmatter(body, props.raw) : body.slice(0, start);
-  return { body: head + content, cursor: head.length + (at - start) + text.length };
-}
-
-/** Opens the note for a day, creating it from the daily template the first time. */
-export function dailyNote(date = new Date()): { note: Note; created: boolean } {
-  const s = getSettings();
-  const name = cleanName(formatDate(date, s.dailyFormat)) || formatDate(date, 'YYYY-MM-DD');
-  const folder = ensureFolder(s.dailyFolder);
-  const existing = (getIndex().children.get(folder) ?? []).find((e): e is Note => e.kind === 'note' && e.name === name);
-  if (existing) return { note: existing, created: false };
-  const template = s.dailyTemplate ? getIndex().resolve(s.dailyTemplate) : null;
-  const body = template?.kind === 'note' ? applyTemplate('', 0, template.body, name).body : '';
-  return { note: createNote({ name, folder, body }), created: true };
 }
 
 /** Attachments that no note links to. */

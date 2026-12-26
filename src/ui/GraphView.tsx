@@ -2,7 +2,6 @@ import { type SimulationLinkDatum, type SimulationNodeDatum, forceCollide, force
 import { Maximize, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type VaultIndex, useIndex } from '../vault/linkIndex';
-import { createFromLink } from '../vault/ops';
 import { parseQuery, searchNote } from '../vault/search';
 import { openTag } from './ui';
 import * as ws from './workspace';
@@ -232,7 +231,7 @@ export function GraphView({ center = null }: { center?: string | null }) {
     };
     const openNode = (n: Node, e: PointerEvent) => {
       if (n.kind === 'tag') openTag(n.label.slice(1));
-      else if (n.kind === 'missing') ws.openEntry(createFromLink(n.label).id, ws.eventOptions(e));
+      else if (n.kind === 'missing') ws.createLinked(n.label, undefined, ws.eventOptions(e));
       else ws.openEntry(n.id, center ? ws.eventOptions(e) : { newTab: true });
     };
     const wheel = (e: WheelEvent) => { e.preventDefault(); const p = local(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018))); };

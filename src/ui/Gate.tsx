@@ -7,6 +7,7 @@ import { native } from '../lib/native';
 import { newRecoveryKey, normalizeRecoveryKey, passwordStrength } from '../lib/crypto';
 import { saveAs } from '../vault/portability';
 import { createVault, leaveServer, newServer, resetPassword, unlock, useSession, whenAwake } from '../vault/session';
+import { canStay, setStaysUnlocked, staysUnlocked } from '../vault/stay';
 import { Logo } from './Logo';
 import { Welcome } from './FirstLaunch';
 import { Card, PasswordField, useSubmit } from './gateParts';
@@ -121,6 +122,7 @@ function Unlock() {
   const message = useSession((s) => s.message);
   const [password, setPassword] = useState('');
   const [recovering, setRecovering] = useState(false);
+  const [stay, setStay] = useState(staysUnlocked);
   const { busy, error, submit } = useSubmit();
   if (recovering) return <Recover onBack={() => setRecovering(false)} />;
   return (
@@ -129,6 +131,7 @@ function Unlock() {
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (password) submit(() => unlock(password)); }}>
         <input type="text" name="username" autoComplete="username" value="flint-vault" readOnly hidden />
         <PasswordField label="Master Password" value={password} onChange={setPassword} autoComplete="current-password" autoFocus />
+        {canStay && <label className="check"><input type="checkbox" checked={stay} onChange={(e) => { setStay(e.target.checked); void setStaysUnlocked(e.target.checked); }} /> Stay unlocked on this device</label>}
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="button is-primary is-wide" disabled={busy || !password}>{busy ? 'Unlocking…' : 'Unlock'}</button>
       </form>

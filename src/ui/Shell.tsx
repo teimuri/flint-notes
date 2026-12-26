@@ -11,6 +11,7 @@ import { countWords } from '../markdown/parse';
 import { fileUrl } from '../vault/attachments';
 import { useIndex } from '../vault/linkIndex';
 import { lock } from '../vault/session';
+import { staysUnlocked } from '../vault/stay';
 import { getSettings, useVault } from '../vault/store';
 import { command, handleShortcut, keyLabel, newNote, pickAttachment, withEditor } from './actions';
 import { offerUpdate } from './dialogs/Connection';
@@ -404,7 +405,7 @@ function useAutoLock(): void {
     let last = Date.now();
     const active = () => { last = Date.now(); };
     const check = () => {
-      const minutes = getSettings().autoLockMinutes;
+      const minutes = staysUnlocked() ? 0 : getSettings().autoLockMinutes;
       if (!minutes || Date.now() - last < minutes * 60_000 || uploadsRunning()) return;
       commitAll();
       void lock(`Locked after ${minutes < 60 ? `${minutes} minute${minutes === 1 ? '' : 's'}` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`} without activity.`);

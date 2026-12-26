@@ -2,6 +2,7 @@
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
+import { readView } from '../dataview/query';
 import { CALLOUT_LINE, calloutStyle, iconHtml } from './callouts';
 import { splitFrontmatter } from './parse';
 
@@ -244,6 +245,7 @@ md.renderer.rules.fence = (tokens, i) => {
   const lang = md.utils.unescapeAll(t.info).trim().split(/\s+/)[0] ?? '';
   const line = t.map ? ` data-line="${t.map[0]}"` : '';
   if (lang.toLowerCase() === 'mermaid') return `<div class="mermaid-block"${line}>${esc(t.content)}</div>`;
+  if (readView(lang, t.content)) return `<div class="data-view" data-lang="${esc(lang)}"${line}>${esc(t.content)}</div>`;
   return `<div class="code-block" data-lang="${esc(lang)}"${line}><pre><code>${esc(t.content)}</code></pre></div>`;
 };
 

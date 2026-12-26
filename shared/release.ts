@@ -12,7 +12,9 @@ export const isReleaseFile = (path: string): boolean => path === LATEST || /^web
 export const RELEASE_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIojuS1scDxXweH9HeIvHbDknc2sRLo32PbvbFyRXpmlswmwFNJVKXMVdWEbsUfxxZxb4oy4lh2F9UA8gNg8VRQ==';
 
 /**
- * What the interface needs from the Mac and Android apps around it. The apps are built with this number, and every release carries it.
- * Raise it when src/lib/native.ts starts to need something that older apps cannot do: they then keep the interface they have, and ask to be installed again.
+ * What the Mac and Android apps can do. They are built with this number, and the interface checks it before it uses something newer.
+ * 1: updates its own interface. 2: keeps the vault key, to stay unlocked.
  */
-export const SHELL = 1;
+export const SHELL = 2;
+/** The oldest app this interface still works in. Every release carries it: older apps keep the interface they have, and ask to be installed again. */
+export const NEEDS_SHELL = 1;

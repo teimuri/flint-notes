@@ -10,6 +10,8 @@ import * as ws from './workspace';
 
 const ICONS: Record<PropertyType, typeof Text> = { text: Text, list: List, number: Hash, checkbox: CheckSquare, date: Calendar, datetime: CalendarClock };
 const TYPE_NAMES: [PropertyType, string][] = [['text', 'Text'], ['list', 'List'], ['number', 'Number'], ['checkbox', 'Checkbox'], ['date', 'Date'], ['datetime', 'Date and time']];
+/** Lists that hold links to other notes: any that already has one, and "Parents" even while it is empty. */
+const holdsLinks = (name: string, values: string[]) => /^parents?$/i.test(name) || values.some((v) => WIKI.test(v));
 const WIKI = /^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/;
 
 function convert(value: PropertyValue, to: PropertyType): PropertyValue {
@@ -90,9 +92,11 @@ function LazyInput({ label, type, value, onSave }: { label: string; type: string
 function Chips({ note, name, values, onChange }: { note: Note; name: string; values: string[]; onChange: (v: string[]) => void }) {
   const [text, setText] = useState('');
   const isTags = /^tags?$/i.test(name);
+  const isLinks = !isTags && holdsLinks(name, values);
   const listId = `suggest-${note.id}-${name}`;
   const add = () => {
-    const next = text.split(',').map((s) => (isTags ? s.trim().replace(/^#/, '').replace(/\s+/g, '-') : s.trim())).filter((s) => s && !values.includes(s));
+    const target = isLinks ? getIndex().resolve(text, note.id) : null;
+    const next = target ? [`[[${getIndex().linkText(target)}]]`].filter((s) => !values.includes(s)) : text.split(',').map((s) => (isTags ? s.trim().replace(/^#/, '').replace(/\s+/g, '-') : s.trim())).filter((s) => s && !values.includes(s));
     if (next.length) onChange([...values, ...next]);
     setText('');
   };
@@ -111,7 +115,8 @@ function Chips({ note, name, values, onChange }: { note: Note; name: string; val
           </span>
         );
       })}
-      <input aria-label={`Add to ${name}`} value={text} list={isTags ? listId : undefined} placeholder={values.length ? '' : 'Empty'} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onBlur={add} />
+      <input aria-label={`Add to ${name}`} value={text} list={isTags || isLinks ? listId : undefined} placeholder={values.length ? '' : 'Empty'} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onBlur={add} />
+      {isLinks && <datalist id={listId}>{getIndex().notes.filter((n) => n.id !== note.id && n.name.toLowerCase().includes(text.trim().toLowerCase())).slice(0, 50).map((n) => <option key={n.id} value={getIndex().linkText(n)} />)}</datalist>}
       {isTags && <datalist id={listId}>{[...getIndex().tags.values()].filter((t) => !values.includes(t.label)).slice(0, 200).map((t) => <option key={t.label} value={t.label} />)}</datalist>}
     </div>
   );

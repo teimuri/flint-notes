@@ -98,9 +98,9 @@ export class DiagramWidget extends Widget {
   get estimatedHeight() { return 240; }
 }
 
-/** A table, callout or HTML block, drawn with the same renderer as Reading Mode. */
+/** A table, callout, HTML block or data view, drawn with the same renderer as Reading Mode. */
 export class RenderedWidget extends Widget {
-  constructor(readonly source: string, readonly kind: 'table' | 'callout' | 'html') { super(); }
+  constructor(readonly source: string, readonly kind: 'table' | 'callout' | 'html' | 'view') { super(); }
   eq(o: RenderedWidget) { return o.source === this.source && o.kind === this.kind; }
   toDOM(view: EditorView) {
     const node = document.createElement('div');
@@ -122,6 +122,8 @@ export class RenderedWidget extends Widget {
     node.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || (e.target as Element).closest(interactive)) return;
       e.preventDefault();
+      // A data view shows other notes, so a click on it does not open the code behind it.
+      if (this.kind === 'view') return;
       editAt(view, node, this.kind === 'table' ? this.cellOffset(e.target as Element) : this.lineOffset(e.target as Element));
     });
     return node;
@@ -147,7 +149,7 @@ export class RenderedWidget extends Widget {
     return lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + (lines[line]?.length ?? 0);
   }
   ignoreEvent() { return true; }
-  get estimatedHeight() { return this.source.split('\n').length * 30; }
+  get estimatedHeight() { return this.kind === 'view' ? 160 : this.source.split('\n').length * 30; }
 }
 
 export class EmbedWidget extends Widget {

@@ -2,7 +2,7 @@ import { ArrowDownAZ, ChevronRight, ChevronsDownUp, FilePlus2, FileText, FolderP
 import { type DragEvent, type KeyboardEvent, type MouseEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { type VaultIndex, byName, useIndex } from '../../vault/linkIndex';
-import { canMove, cleanName, createNote, duplicateNote, togglePin } from '../../vault/ops';
+import { canMove, cleanName, duplicateNote, togglePin } from '../../vault/ops';
 import { useVault } from '../../vault/store';
 import type { Entry } from '../../vault/types';
 import { copyText, move, newFolder, newNote, rename, trash } from '../actions';
@@ -178,7 +178,7 @@ export function Explorer() {
         onDragOver={over} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setDrop(null); clearTimeout(hoverTimer.current); } }}
         onDrop={(e) => { const id = e.dataTransfer.getData(DND); if (id) { e.preventDefault(); clearTimeout(hoverTimer.current); move(id, targetOf(e) || null); } setDrop(null); }}
         onContextMenu={(e) => { if ((e.target as Element).closest('.tree-row')) return; e.preventDefault(); showMenu(e, [{ label: 'New note', run: () => newNote(null) }, { label: 'New folder', run: () => newFolder() }]); }}>
-        {!rows.length && <div className="empty-note"><p>No notes yet.</p><button className="button is-primary" onClick={() => ws.openEntry(createNote().id)}>Create a note</button></div>}
+        {!rows.length && <div className="empty-note"><p>No notes yet.</p><button className="button is-primary" onClick={() => newNote(null)}>Create a note</button></div>}
         <div role="tree" aria-label="Files" style={{ height: rows.length * ROW, position: 'relative' }}>
           {rows.slice(from, to).map((r, i) => (
             <Row key={r.entry.id} {...r} top={(from + i) * ROW} open={open.has(r.entry.id)} active={r.entry.id === activeId} pinned={pinned.includes(r.entry.id)} renaming={renaming === r.entry.id} dropping={drop === r.entry.id} index={index} onDrag={onDrag} />

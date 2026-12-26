@@ -27,7 +27,7 @@ export function setupApp(): void {
   document.documentElement.dataset.app = native;
   const hooks: AppHooks = {
     run: (id) => { if (useSession.getState().phase === 'open' && (!useUi.getState().dialog || ['switcher', 'palette', 'lock', 'settings'].includes(id))) command(id).run(); },
-    flush: async () => { if (useSession.getState().phase === 'open') { ws.storeWorkspace(); commitAll(); await flush(); } },
+    flush: async () => { if (useSession.getState().phase === 'open') { commitAll(); await Promise.all([ws.storeWorkspaceNow(), flush()]); } },
     back, reply,
   };
   (window as unknown as { flintApp: AppHooks }).flintApp = hooks;

@@ -1,0 +1,9 @@
+.data-view { cursor: default; margin: 0 0 1em; }
+.data-view article { padding: 10px 0 12px; border-bottom: 1px solid var(--border); }
+.data-view article:first-child { padding-top: 2px; }
+.data-view-title { display: inline-block; font-size: 1.12em; font-weight: 640; line-height: 1.35; cursor: pointer; overflow-wrap: anywhere; }
+.data-view .markdown { margin-top: 4px; }
+.data-view .markdown p { margin: 0 0 .45em; }
+.data-view .markdown > :last-child { margin-bottom: 0; }
+.data-view .is-empty, .data-view-empty { color: var(--text-faint); font-size: .92em; }
+.data-view-empty { margin: 0; }

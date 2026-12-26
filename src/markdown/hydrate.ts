@@ -1,5 +1,7 @@
 /** Brings sanitized HTML to life: links, checkboxes, embeds, math, diagrams, highlighted code. */
 import { Check, Copy } from 'lucide';
+import { readView } from '../dataview/query';
+import { mountView } from '../dataview/view';
 import { useUploads } from '../vault/attachments';
 import { getIndex } from '../vault/linkIndex';
 import { useVault } from '../vault/store';
@@ -21,9 +23,9 @@ export interface HydrateContext {
 
 export function hydrate(root: HTMLElement, ctx: HydrateContext): () => void {
   const stops: (() => void)[] = [];
-  /** Embedded notes are hydrated separately with their own context. */
+  /** Embedded notes and the previews in data views are hydrated separately with their own context. */
   const own = (node: Element) => {
-    const inner = node.closest('.embed-note > .markdown');
+    const inner = node.closest('.embed-note > .markdown, .data-view .markdown');
     return !inner || inner === root || !root.contains(inner);
   };
 
@@ -91,6 +93,10 @@ export function hydrate(root: HTMLElement, ctx: HydrateContext): () => void {
     const { embed = '', sub = '', alias = '' } = host.dataset;
     if (host.parentElement?.tagName === 'P' && host.parentElement.childNodes.length === 1) host.parentElement.classList.add('is-embed');
     stops.push(mountEmbed(host, { target: embed, sub, alias }, ctx));
+  }
+  for (const host of root.querySelectorAll<HTMLElement>('.data-view[data-lang]')) {
+    const view = readView(host.dataset.lang!, host.textContent ?? '');
+    if (view) stops.push(mountView(host, view, ctx));
   }
   return () => { for (const stop of stops) stop(); };
 }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { packRelease, releaseSettings } from '../../scripts/apps.mjs';
-import { LATEST, RELEASES, RELEASE_KEY, SHELL, isReleaseFile, packageOf } from '../../shared/release';
+import { LATEST, RELEASES, NEEDS_SHELL, RELEASE_KEY, SHELL, isReleaseFile, packageOf } from '../../shared/release';
 import { compare, isNewer, latestRelease, openRelease } from '../../src/lib/release';
 
 const newKeys = () => generateKeyPairSync('ec', { namedCurve: 'P-256', publicKeyEncoding: { type: 'spki', format: 'der' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
@@ -35,7 +35,7 @@ describe('updates', () => {
   });
   it('opens a signed release and gives back its exact files', async () => {
     const release = await latestRelease(from(made.latest), key);
-    expect(release).toMatchObject({ version: '2.0.0', notes: ['Faster'], size: made.zip.length, shell: SHELL });
+    expect(release).toMatchObject({ version: '2.0.0', notes: ['Faster'], size: made.zip.length, shell: NEEDS_SHELL });
     // The apps check the note again, so it must reach them exactly as it was signed.
     expect(JSON.parse(release.signed)).toEqual(signed);
     const { pack, file } = await openRelease(release, from(made.latest));
@@ -57,7 +57,7 @@ describe('updates', () => {
     }
     expect(compare({ version: '1.6.1', shell: 1 }, '1.6.0', { ...app, failed: '1.6.0' }).app).toBe(true);
   });
-  it('gives the build scripts the same settings', () => { expect(releaseSettings).toEqual({ RELEASES, RELEASE_KEY, SHELL }); });
+  it('gives the build scripts the same settings', () => { expect(releaseSettings).toEqual({ RELEASES, RELEASE_KEY, SHELL, NEEDS_SHELL }); });
   it('refuses a release that was changed, or signed by someone else', async () => {
     const changed = JSON.stringify({ ...signed, release: signed.release.replace('Faster', 'Slower') });
     await expect(latestRelease(from(changed), key)).rejects.toThrow('not signed');

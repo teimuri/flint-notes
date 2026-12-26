@@ -53,6 +53,8 @@ export interface Settings {
   dailyFormat: string;
   dailyTemplate: string;
   templateFolder: string;
+  /** Name of the template new notes start from; empty for none. */
+  noteTemplate: string;
   dateFormat: string;
   timeFormat: string;
   autoLockMinutes: number;
@@ -87,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyFormat: 'YYYY-MM-DD',
   dailyTemplate: '',
   templateFolder: 'Templates',
+  noteTemplate: '',
   dateFormat: 'YYYY-MM-DD',
   timeFormat: 'HH:mm',
   autoLockMinutes: 15,
