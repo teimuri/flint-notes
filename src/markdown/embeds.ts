@@ -146,7 +146,8 @@ function mountFile(host: HTMLElement, file: Attachment, spec: EmbedSpec, ctx: Hy
   }
   host.classList.add('embed-file');
   const link = el('a', 'internal-link', file.name);
-  link.addEventListener('click', (e) => { e.preventDefault(); ctx.openLink(spec.target, e); });
+  link.dataset.href = spec.target;
+  link.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ctx.openLink(spec.target, e); });
   host.append(link);
   return () => {};
 }
@@ -160,6 +161,7 @@ function mountNote(host: HTMLElement, note: Note, spec: EmbedSpec, ctx: HydrateC
   }
   const range = spec.sub ? sectionRange(note.body, getIndex().parsed.get(note.id)!, spec.sub) : { from: splitFrontmatter(note.body)?.to ?? 0, to: note.body.length };
   const title = el('a', 'embed-title', spec.alias || note.name + (spec.sub ? ` > ${spec.sub.replace(/^#\^?/, '')}` : ''));
+  title.dataset.href = (spec.target || note.name) + spec.sub;
   title.setAttribute('role', 'link');
   title.tabIndex = 0;
   title.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ctx.openLink((spec.target || note.name) + spec.sub, e); });

@@ -12,6 +12,7 @@ import { calloutStyle } from '../markdown/callouts';
 import { splitFrontmatter } from '../markdown/parse';
 import { getIndex } from '../vault/linkIndex';
 import { TableWidget, openCell, tableEvents } from '../tables/view';
+import { offerLinks } from '../ui/linkMenu';
 import { hasFocused, noteContext, pointerDown, vaultChanged } from './context';
 import { readInlineHtml } from './inlineHtml';
 import { CheckboxWidget, CodeHeadWidget, DiagramWidget, EmbedWidget, MathWidget, RemoteImageWidget, RenderedWidget, RuleWidget, TextWidget } from './widgets';
@@ -412,7 +413,18 @@ const linkClicks = (live: boolean): Extension => EditorView.domEventHandlers({
   },
 });
 
+/** Right-clicking a link offers to open or edit it, and leaves the cursor where it was. */
+const linkMenus: Extension = ViewPlugin.define((view) => {
+  const edit = (link: HTMLElement) => {
+    if (!link.isConnected) return;
+    view.focus();
+    view.dispatch({ selection: { anchor: view.posAtDOM(link, link.childNodes.length) }, scrollIntoView: true, userEvent: 'select' });
+  };
+  offerLinks(view.contentDOM, { ctx: view.state.facet(noteContext), edit: view.state.readOnly ? undefined : edit });
+  return {};
+});
+
 /** Without blocks, for the editor in a table cell. */
-export const inlinePreview: Extension = [inlinePlugin(true), linkClicks(true)];
+export const inlinePreview: Extension = [inlinePlugin(true), linkClicks(true), linkMenus];
 export const livePreview: Extension = [blockWidgets, blockKeys, inlinePreview, tableEvents];
-export const sourceStyling: Extension = [inlinePlugin(false), linkClicks(false)];
+export const sourceStyling: Extension = [inlinePlugin(false), linkClicks(false), linkMenus];

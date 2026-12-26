@@ -205,6 +205,52 @@ export async function run({ browser, url }) {
     await openNote(page, 'Papers');
   });
 
+  await test('a right-click on a link offers to open, copy or edit it, in text, tables and Reading View', async () => {
+    await writeNote(page, 'Goal', 'Here it is.');
+    await writeNote(page, 'Links', 'See [Drive](https://example.com/drive?a=1&b=2) and [[Goal]] or [[Nowhere]].\n\n| Name | Where |\n| --- | --- |\n| One | [Sheet](https://example.com/sheet), [[Goal]] |\n\n![[Goal]]\n\nEnd\n');
+    await pane.locator('.cm-line').last().click();
+    const items = () => page.getByRole('menuitem').allTextContents();
+    const before = await page.evaluate(() => document.querySelector('.pane.is-focused .cm-content').cmTile.view.state.selection.main.head);
+    const head = () => page.evaluate(() => document.querySelector('.pane.is-focused .cm-content').cmTile.view.state.selection.main.head);
+    const right = (l) => l.click({ button: 'right' });
+    const opens = async (label, address) => {
+      await page.evaluate(() => { window.asked = []; window.realOpen ??= window.open; window.open = (u) => { window.asked.push(String(u)); return null; }; });
+      await pick(label); assert.deepEqual(await page.evaluate(() => window.asked), [address]);
+    };
+    const line = pane.locator('.cm-line').first();
+    await right(line.locator('.external-link'));
+    assert.deepEqual(await items(), ['Open link', 'Copy link', 'Edit link']);
+    assert.equal(await line.textContent(), 'See Drive and Goal or Nowhere.'); // the source stays hidden
+    assert.equal(await head(), before); assert.equal(await page.evaluate(() => String(getSelection())), '');
+    await page.screenshot({ path: `${OUT}/link-menu.png` });
+    await opens('Open link', 'https://example.com/drive?a=1&b=2');
+    await right(line.locator('.external-link')); await pick('Copy link');
+    assert.equal(await page.evaluate(() => window.copied.at(-1)), 'https://example.com/drive?a=1&b=2');
+    await right(line.locator('.external-link')); await pick('Edit link');
+    await until(async () => (await line.textContent()).includes('](https://example.com/drive'), 'the source shows'); await page.keyboard.type('s');
+    assert.match(await source(page), /^See \[Drives\]\(/);
+    await right(line.locator('.internal-link').first()); assert.deepEqual(await items(), ['Open link', 'Open in new tab', 'Open to the right', 'Copy link', 'Edit link']); await key('Escape');
+    await right(line.locator('.internal-link').last()); assert.deepEqual(await items(), ['Create this note', 'Copy link', 'Edit link']); await key('Escape');
+    // In a table: the link's menu on the link, the table's menu next to it, and the menu for chosen cells on those.
+    await right(cell(1, 1).locator('a').first()); assert.deepEqual(await items(), ['Open link', 'Copy link', 'Edit link']);
+    assert.equal(await open().count(), 0);
+    await page.screenshot({ path: `${OUT}/link-menu-table.png` });
+    await opens('Open link', 'https://example.com/sheet');
+    await right(cell(1, 0)); await page.getByRole('menuitem', { name: 'Insert row below' }).waitFor(); await key('Escape');
+    await cell(1, 0).dragTo(cell(1, 1), { targetPosition: { x: 4, y: 4 } }); await right(cell(1, 1).locator('a').first()); await page.getByRole('menuitem', { name: 'Clear cells' }).waitFor(); await key('Escape'); await key('Escape');
+    await right(cell(1, 1).locator('a').first()); await pick('Edit link'); await open().waitFor();
+    assert.match(await open().textContent(), /\]\(https:\/\/example\.com\/sheet\)/);
+    await right(open().locator('.internal-link')); assert.equal((await items())[1], 'Open in new tab'); await key('Escape'); await key('Escape');
+    await right(pane.locator('.embed-title')); assert.equal((await items())[1], 'Open in new tab'); await key('Escape');
+    // Reading View, where there is nothing to edit.
+    await pane.locator('textarea.note-title').click(); await page.keyboard.press('ControlOrMeta+e'); const reading = pane.locator('.note-sizer'); await reading.locator('.cm-content').waitFor({ state: 'detached' });
+    await right(reading.locator('a.external-link').first()); assert.deepEqual(await items(), ['Open link', 'Copy link']); await opens('Open link', 'https://example.com/drive?a=1&b=2');
+    await right(reading.locator('td a.internal-link').first()); await pick('Open in new tab');
+    await until(async () => (await pane.locator('textarea.note-title').inputValue()) === 'Goal', 'the note opens in a new tab');
+    await page.evaluate(() => { window.open = window.realOpen; });
+    await openNote(page, 'Papers');
+  });
+
   await test('a change from another device keeps the open cell', async () => {
     await saved(page);
     const other = await newPage(browser); await other.goto(url); await unlock(other); await openNote(other, 'Papers');

@@ -1,10 +1,11 @@
 import { AlertTriangle, Calendar, CalendarClock, CheckSquare, ChevronRight, Hash, List, Pencil, Plus, Text, X } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 import { editBody } from '../editor/hub';
 import { type Property, type PropertyType, type PropertyValue, readProperties, removeProperty, renameProperty, setProperty } from '../markdown/properties';
 import { getIndex } from '../vault/linkIndex';
 import type { Note } from '../vault/types';
 import { addPropertyTo } from './actions';
+import { linkItems } from './linkMenu';
 import { openTag, showMenu, useUi } from './ui';
 import * as ws from './workspace';
 
@@ -77,6 +78,11 @@ function ValueEditor({ note, property: p, onChange }: { note: Note; property: Pr
   return <LazyInput label={p.key} type={p.type === 'number' ? 'number' : 'text'} value={String(p.value ?? '')} onSave={(v) => onChange(p.type === 'number' ? (v === '' ? null : Number(v)) : v)} />;
 }
 
+function linkMenu(e: MouseEvent, href: string, noteId: string): void {
+  e.preventDefault();
+  showMenu(e, linkItems({ href }, { noteId, openLink: (to, how) => ws.openLink(to, noteId, ws.eventOptions(how)) }));
+}
+
 /** A single link: shown as a link, and as text only while it is edited. */
 function LinkValue({ note, name, value, onChange }: { note: Note; name: string; value: string; onChange: (v: string) => void }) {
   const [editing, setEditing] = useState(false);
@@ -85,7 +91,7 @@ function LinkValue({ note, name, value, onChange }: { note: Note; name: string; 
   return (
     <div className="chips">
       <span className="chip">
-        <button className="is-link" onClick={(e) => ws.openLink(link[1]!, note.id, ws.eventOptions(e))}>{link[2] ?? link[1]}</button>
+        <button className="is-link" onContextMenu={(e) => linkMenu(e, link[1]!, note.id)} onClick={(e) => ws.openLink(link[1]!, note.id, ws.eventOptions(e))}>{link[2] ?? link[1]}</button>
         <button className="chip-remove" title="Edit" aria-label={`Edit ${name}`} onClick={() => setEditing(true)}><Pencil size={11} /></button>
       </span>
     </div>
@@ -120,7 +126,7 @@ function Chips({ note, name, values, onChange }: { note: Note; name: string; val
         const link = WIKI.exec(v);
         return (
           <span key={`${v}${i}`} className={`chip${isTags ? ' is-tag' : ''}`}>
-            {isTags ? <button onClick={() => openTag(v)}>{v}</button> : link ? <button className="is-link" onClick={(e) => ws.openLink(link[1]!, note.id, ws.eventOptions(e))}>{link[2] ?? link[1]}</button> : v}
+            {isTags ? <button onClick={() => openTag(v)}>{v}</button> : link ? <button className="is-link" onContextMenu={(e) => linkMenu(e, link[1]!, note.id)} onClick={(e) => ws.openLink(link[1]!, note.id, ws.eventOptions(e))}>{link[2] ?? link[1]}</button> : v}
             <button className="chip-remove" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((_, j) => j !== i))}><X size={11} /></button>
           </span>
         );

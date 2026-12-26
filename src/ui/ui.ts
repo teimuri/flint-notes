@@ -51,6 +51,9 @@ export function toast(message: string, o: { tone?: Toast['tone']; action?: Toast
   setTimeout(() => dismissToast(id), o.ms ?? (o.action || o.tone === 'error' ? 9000 : 3500));
 }
 export const dismissToast = (id: number): void => useUi.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+export function copyText(text: string, what: string): void {
+  void navigator.clipboard.writeText(text).then(() => toast(`${what} copied`), () => toast('Copying was blocked', { tone: 'error' }));
+}
 export const openDialog = (dialog: ReactNode): void => useUi.setState({ dialog, menu: null, drawer: null });
 export const closeDialog = (): void => useUi.setState({ dialog: null });
 

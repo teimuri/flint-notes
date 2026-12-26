@@ -21,6 +21,7 @@ export function mountView(host: HTMLElement, view: DataView, ctx: HydrateContext
     const title = document.createElement('a');
     title.className = 'internal-link data-view-title';
     title.textContent = note.name;
+    title.dataset.href = getIndex().linkText(note);
     title.setAttribute('role', 'link');
     title.tabIndex = 0;
     const open = (e: Event) => { e.preventDefault(); e.stopPropagation(); ctx.openLink(getIndex().linkText(note), e as MouseEvent); };

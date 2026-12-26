@@ -15,6 +15,7 @@ import { iconHtml } from '../markdown/callouts';
 import { hydrate } from '../markdown/hydrate';
 import { renderMarkdown } from '../markdown/render';
 import { getSettings } from '../vault/store';
+import { offerLinks } from '../ui/linkMenu';
 import { type MenuItem, showMenu } from '../ui/ui';
 import * as model from './model';
 import { type Block, type Table, fromCell, readTable, writeTable } from './model';
@@ -102,7 +103,12 @@ class TableView {
     if (this.chosen && document.activeElement === this.box) setTimeout(() => { if (this.chosen) { this.box.focus({ preventScroll: true }); this.box.select(); } });
     this.stop();
     this.dom.innerHTML = renderMarkdown(this.source, getSettings());
-    this.stop = hydrate(this.dom, this.view.state.facet(noteContext));
+    const ctx = this.view.state.facet(noteContext);
+    this.stop = hydrate(this.dom, ctx);
+    offerLinks(this.dom, {
+      ctx, skip: (link) => { const spot = this.spotOf(link); return !!spot && this.isChosen(spot); },
+      edit: this.view.state.readOnly ? undefined : (link, e) => { const spot = this.spotOf(link); if (spot) this.edit(spot.row, spot.column, { x: e.clientX, y: e.clientY }); },
+    });
     this.drawn = this.source;
     this.table = this.dom.querySelector('table');
     if (this.table && !this.view.state.readOnly) this.dom.append(...this.tools, this.box);
@@ -170,6 +176,10 @@ class TableView {
   private block(): Block {
     const { from, to } = this.chosen!;
     return { top: Math.min(from.row, to.row), bottom: Math.max(from.row, to.row), left: Math.min(from.column, to.column), right: Math.max(from.column, to.column) };
+  }
+  private isChosen({ row, column }: At): boolean {
+    const b = this.chosen && this.block();
+    return !!b && row >= b.top && row <= b.bottom && column >= b.left && column <= b.right;
   }
   private choose(from: At, to: At): void {
     if (this.view.state.readOnly || !this.cellAt(from.row, from.column) || !this.cellAt(to.row, to.column)) return;
@@ -252,7 +262,7 @@ class TableView {
     if (!spot || (e.target as Element).closest('.table-cell-editor')) return;
     e.preventDefault();
     const b = this.chosen && this.block();
-    if (b && spot.row >= b.top && spot.row <= b.bottom && spot.column >= b.left && spot.column <= b.right) {
+    if (b && this.isChosen(spot)) {
       const { from, to } = this.chosen!;
       const [rows, columns] = [b.bottom - Math.max(1, b.top) + 1, b.right - b.left + 1];
       const again = (run: () => void) => () => { this.choose(from, to); run(); };

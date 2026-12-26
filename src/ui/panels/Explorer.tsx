@@ -5,9 +5,9 @@ import { type VaultIndex, byName, useIndex } from '../../vault/linkIndex';
 import { canMove, cleanName, duplicateNote, togglePin } from '../../vault/ops';
 import { useVault } from '../../vault/store';
 import type { Entry } from '../../vault/types';
-import { copyText, importDropped, moveAll, newFolder, newNote, rename, trash, trashAll } from '../actions';
+import { importDropped, moveAll, newFolder, newNote, rename, trash, trashAll } from '../actions';
 import { MovePicker } from '../dialogs/Pickers';
-import { type MenuItem, openDialog, showMenu, useUi } from '../ui';
+import { type MenuItem, copyText, openDialog, showMenu, useUi } from '../ui';
 import * as ws from '../workspace';
 import { NOTHING, type Selection, chosen, range, toggle } from './selection';
 

@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide';
 import { readView } from '../dataview/query';
 import { mountView } from '../dataview/view';
 import { sizeColumns } from '../tables/layout';
+import { offerLinks } from '../ui/linkMenu';
 import { useUploads } from '../vault/attachments';
 import { getIndex } from '../vault/linkIndex';
 import { useVault } from '../vault/store';
@@ -58,6 +59,7 @@ export function hydrate(root: HTMLElement, ctx: HydrateContext): () => void {
       else e.preventDefault();
     }
   };
+  offerLinks(root, { ctx });
   root.addEventListener('click', onClick);
   stops.push(() => root.removeEventListener('click', onClick));
 

@@ -26,7 +26,7 @@ import { CommandPalette, MovePicker, QuickSwitcher, TemplatePicker } from './dia
 import { SettingsDialog } from './dialogs/Settings';
 import { TrashDialog } from './dialogs/Trash';
 import { runExport } from './dialogs/export';
-import { openDialog, openSearch, showLeft, showRight, toast, toggleSide, useUi } from './ui';
+import { copyText, openDialog, openSearch, showLeft, showRight, toast, toggleSide, useUi } from './ui';
 import * as ws from './workspace';
 
 export const isMac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
@@ -164,10 +164,6 @@ export function trash(id: string, done?: () => void): void {
 }
 export function restore(id: string): void { ops.restoreEntry(id, allEntries()); }
 export const allEntries = (): Entry[] => [...getIndex().entries.values()].filter((e): e is Entry => e.kind !== 'config');
-
-export function copyText(text: string, what: string): void {
-  void navigator.clipboard.writeText(text).then(() => toast(`${what} copied`), () => toast('Copying was blocked', { tone: 'error' }));
-}
 
 /** Uploads files and inserts their embeds at the cursor. */
 export async function attachFiles(view: EditorView, files: File[], keepOriginal?: boolean): Promise<void> {

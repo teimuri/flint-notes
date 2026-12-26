@@ -55,6 +55,10 @@ npm run deploy
 
 The full list is in Settings > Shortcuts.
 
+## Links
+
+Right-click a link to open, copy or edit it. This works in the text, in tables and in Reading View. Links to notes can also open in a new tab or to the right.
+
 ## Tables
 
 To add one, right-click an empty place in a note and choose **Insert > Table**, or press Cmd+P and type "table".
