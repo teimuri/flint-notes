@@ -16,8 +16,14 @@ export interface AppHooks { run: (command: string) => void; flush: () => Promise
 
 export const native = detect();
 
-/** The server this app belongs to, or nothing before the first setup. The app writes it into the page, and allows no other server. */
-export const serverAddress = (native && document.querySelector<HTMLMetaElement>('meta[name="flint-server"]')?.content) || '';
+/** The apps write a few facts into the page. */
+const fact = (name: string): string => (native && document.querySelector<HTMLMetaElement>(`meta[name="flint-${name}"]`)?.content) || '';
+/** The server this app belongs to, or nothing before the first setup. The app allows no other server. */
+export const serverAddress = fact('server');
+/** What this app can do, see SHELL in shared/release.ts. */
+export const shell = Number(fact('shell'));
+/** A version that did not work on this device, so the app went back to the one before. */
+export const failedVersion = fact('failed');
 
 let nextId = 0;
 const waiting = new Map<number, (value: unknown) => void>();
@@ -38,6 +44,12 @@ export function ask<T = unknown>(name: string, data: Record<string, unknown> = {
 export async function useServer(url: string): Promise<void> {
   if (!await ask<boolean>('server', { url })) throw new Error('That address is not valid');
   location.reload();
+}
+
+/** Hands a signed version to the app, which checks it and shows it after a restart. */
+export async function installHere(signed: string, zip: Uint8Array): Promise<void> {
+  const problem = await ask<string>('install', { signed, zip: base64(zip) });
+  if (problem !== '') throw new Error(problem ?? 'This app cannot install the update.');
 }
 
 export interface Proxy { kind: 'socks' | 'http'; host: string; port: number }

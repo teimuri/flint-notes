@@ -9,6 +9,9 @@ import { readIds, root, stop } from './cloudflare.mjs';
 
 export const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 
+/** RELEASES, RELEASE_KEY and SHELL, as shared/release.ts has them. */
+export const releaseSettings = Object.fromEntries([...readFileSync(join(root, 'shared/release.ts'), 'utf8').matchAll(/^export const (RELEASES|RELEASE_KEY|SHELL) = (?:'([^']+)'|(\d+));/gm)].map(([, name, text, number]) => [name, text ?? Number(number)]));
+
 /** Runs a tool and stops the build with its own message if it fails. */
 export function run(cmd, args, options = {}) {
   const r = spawnSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'], ...options });
@@ -37,6 +40,9 @@ export function buildInterface(outDir, testKey = '') {
   addServer(outDir);
 }
 
+/** How Cloudflare tells files apart. */
+export const fileHash = (file) => createHash('sha256').update(readFileSync(file).toString('base64')).update(extname(file).slice(1)).digest('hex').slice(0, 32);
+
 /** Adds the server and its settings to a folder with the built interface. */
 export function addServer(outDir) {
   // The apps show the interface under the same security rules as the web version, plus the one server they belong to.
@@ -45,8 +51,7 @@ export function addServer(outDir) {
   const files = Object.fromEntries(listFiles(outDir).sort().map((file) => {
     const ext = extname(file).slice(1);
     if (!TYPES[ext]) stop(`The type of ${file} is not known. Add it to scripts/apps.mjs.`);
-    const hash = createHash('sha256').update(readFileSync(file).toString('base64')).update(ext).digest('hex').slice(0, 32);
-    return [`/${relative(outDir, file)}`, { hash, size: statSync(file).size, type: TYPES[ext] }];
+    return [`/${relative(outDir, file)}`, { hash: fileHash(file), size: statSync(file).size, type: TYPES[ext] }];
   }));
   writeFileSync(join(outDir, 'csp.txt'), /Content-Security-Policy: (.+)/.exec(headers)[1]);
 
@@ -79,11 +84,11 @@ export function describeServer(files, headers) {
 }
 
 /** Turns a folder from buildInterface into a release: one zip, and a signed note that says what is in it. src/lib/release.ts reads both. */
-export function packRelease(dir, { version: v, notes, date }, privateKey) {
-  const files = Object.fromEntries(listFiles(dir).map((f) => [relative(dir, f), readFileSync(f)]).filter(([name]) => name !== 'csp.txt').sort(([a], [b]) => (a < b ? -1 : 1)));
+export function packRelease(dir, { version: v, notes, date, shell = releaseSettings.SHELL }, privateKey) {
+  const files = Object.fromEntries(listFiles(dir).map((f) => [relative(dir, f), readFileSync(f)]).sort(([a], [b]) => (a < b ? -1 : 1)));
   // A fixed date, so the same files always give the same zip.
   const zip = zipSync(files, { level: 9, mtime: new Date(2026, 0, 1) });
-  const release = JSON.stringify({ format: 1, version: v, sha256: createHash('sha256').update(zip).digest('hex'), size: zip.length, date, notes });
+  const release = JSON.stringify({ format: 1, version: v, sha256: createHash('sha256').update(zip).digest('hex'), size: zip.length, shell, date, notes });
   const signature = sign('sha256', Buffer.from(release), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64');
   return { zip, latest: `${JSON.stringify({ release, signature }, null, 2)}\n` };
 }

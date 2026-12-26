@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { packRelease } from '../../scripts/apps.mjs';
-import { LATEST, RELEASE_KEY, isReleaseFile, packageOf } from '../../shared/release';
-import { isNewer, latestRelease, openRelease } from '../../src/lib/release';
+import { packRelease, releaseSettings } from '../../scripts/apps.mjs';
+import { LATEST, RELEASES, RELEASE_KEY, SHELL, isReleaseFile, packageOf } from '../../shared/release';
+import { compare, isNewer, latestRelease, openRelease } from '../../src/lib/release';
 
 const newKeys = () => generateKeyPairSync('ec', { namedCurve: 'P-256', publicKeyEncoding: { type: 'spki', format: 'der' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const keys = newKeys(); const key = keys.publicKey.toString('base64');
@@ -35,13 +35,29 @@ describe('updates', () => {
   });
   it('opens a signed release and gives back its exact files', async () => {
     const release = await latestRelease(from(made.latest), key);
-    expect(release).toMatchObject({ version: '2.0.0', notes: ['Faster'], size: made.zip.length });
+    expect(release).toMatchObject({ version: '2.0.0', notes: ['Faster'], size: made.zip.length, shell: SHELL });
+    // The apps check the note again, so it must reach them exactly as it was signed.
+    expect(JSON.parse(release.signed)).toEqual(signed);
     const { pack, file } = await openRelease(release, from(made.latest));
     expect(pack.version).toBe('2.0.0');
     expect([...await file('/assets/font.woff2')]).toEqual([0, 255, 128, 7]);
     expect(new TextDecoder().decode(await file('/server/index.js'))).toBe('export default {} // ünïcode');
-    await expect(file('/csp.txt')).rejects.toThrow('incomplete');
+    expect(new TextDecoder().decode(await file('/csp.txt'))).toBe('only for the apps');
+    await expect(file('/missing.js')).rejects.toThrow('incomplete');
   });
+  it('tells what a new version is for', () => {
+    const app = { version: '1.5.0', shell: 1, failed: '' }; const next = { version: '1.6.0', shell: 1 };
+    expect(compare(next, '1.5.0', null)).toEqual({ server: true, app: false, appRemark: '' });
+    expect(compare(next, '1.5.0', app)).toEqual({ server: true, app: true, appRemark: '' });
+    expect(compare(next, '1.6.0', app)).toEqual({ server: false, app: true, appRemark: '' });
+    expect(compare(next, '1.6.0', { ...app, version: '1.6.0' })).toEqual({ server: false, app: false, appRemark: '' });
+    expect(compare(next, '', { ...app, version: '1.7.0' })).toEqual({ server: true, app: false, appRemark: '' });
+    for (const [release, mine, says] of [[{ ...next, shell: 2 }, app, 'needs a newer app'], [{ version: '1.6.0' }, app, 'needs a newer app'], [next, { ...app, failed: '1.6.0' }, 'did not work on this device']] as const) {
+      const found = compare(release, '1.5.0', mine); expect(found).toMatchObject({ server: true, app: false }); expect(found.appRemark).toContain(says);
+    }
+    expect(compare({ version: '1.6.1', shell: 1 }, '1.6.0', { ...app, failed: '1.6.0' }).app).toBe(true);
+  });
+  it('gives the build scripts the same settings', () => { expect(releaseSettings).toEqual({ RELEASES, RELEASE_KEY, SHELL }); });
   it('refuses a release that was changed, or signed by someone else', async () => {
     const changed = JSON.stringify({ ...signed, release: signed.release.replace('Faster', 'Slower') });
     await expect(latestRelease(from(changed), key)).rejects.toThrow('not signed');

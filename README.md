@@ -22,13 +22,15 @@ The free plan allows 10 D1 databases per account and Flint uses all 10. If your 
 
 Your account and database IDs are written to `cloudflare-ids.json`, which git ignores.
 
-## Update your server
+## Update Flint
 
-Open Settings > Connection and press **Update**. Flint also tells you once a day if there is something new. This works in the web version and in the apps. It updates the server and the web version in your Cloudflare account. It does not touch your notes, and it does not update the Mac or Android app itself.
+Open Settings > Connection and press **Update**. Flint also tells you once a day if there is something new. This works in the web version and in the apps. It updates the server and the web version in your Cloudflare account, and in the Mac and Android apps also the app you press it in. Your other devices offer the update when you open them. Your notes are not touched.
 
 You need a Cloudflare key, which Flint helps you make. It can remember the key for next time, encrypted in your vault like your notes.
 
-Releases are published in this repository and signed. Flint checks the signature on your device before it installs anything. In a browser, your own server fetches the release and passes the requests on to Cloudflare, because Cloudflare does not accept them from web pages. Your key passes through your server and is not kept there.
+Releases are published in this repository and signed. Flint checks the signature on your device before it installs anything. The apps check it again at every start, never take code from your server, and go back to the version before if a new one does not work. Rarely, an update needs something new from the app itself. Flint then says that the app has to be installed again.
+
+In a browser, your own server fetches the release and passes the requests on to Cloudflare, because Cloudflare does not accept them from web pages. Your key passes through your server and is not kept there.
 
 If you work from this folder instead, run:
 
@@ -62,7 +64,7 @@ The full list is in Settings > Shortcuts.
 
 **What the server can still see:** how many items you have, their approximate sizes, when they change, which items are in the Trash, and your IP address.
 
-**What this cannot protect against:** in a browser, the code comes from your Cloudflare account, so someone who takes over that account could publish a version that steals your password. The Mac and Android apps carry their own code and do not have this weakness. Whoever holds the key that signs releases could also publish a harmful update, but nothing is installed until you press Update. Turn on two-factor sign-in for Cloudflare. An unlocked device, or malware on it, can also read your notes.
+**What this cannot protect against:** in a browser, the code comes from your Cloudflare account, so someone who takes over that account could publish a version that steals your password. The Mac and Android apps only run code that came with them or that was signed as a release, so they do not have this weakness. Whoever holds the key that signs releases could also publish a harmful update, but nothing is installed until you press Update. Turn on two-factor sign-in for Cloudflare. An unlocked device, or malware on it, can also read your notes.
 
 ## Storage
 
@@ -117,12 +119,12 @@ src/ui       Screens
 ### Publish a release
 
 ```bash
-npm run release -- 1.4.1 "What is new"
+npm run release -- 1.5.1 "What is new"
 ```
 
 This runs the checks, pushes the code to `main`, and publishes a signed package that every copy of Flint then offers. It needs `release-key.pem`, the private half of `RELEASE_KEY` in `shared/release.ts`. **Keep that file safe and private.** Without it, nobody's copy accepts your releases. Anyone who has it can publish updates in your name.
 
-If you change the server in a way that older apps cannot work with, raise `SERVER_REVISION` in `shared/api.ts`.
+If you change the server in a way that older apps cannot work with, raise `SERVER_REVISION` in `shared/api.ts`. If `src/lib/native.ts` starts to need something that older Mac or Android apps cannot do, raise `SHELL` in `shared/release.ts`.
 
 To publish releases from your own copy of this project, change `RELEASES` and `RELEASE_KEY` in `shared/release.ts`, and make a key with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out release-key.pem`.
 

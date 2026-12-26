@@ -1,6 +1,7 @@
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { commitAll } from './editor/hub';
+import { failedVersion, tell } from './lib/native';
 import { Gate } from './ui/Gate';
 import { Shell, Toasts } from './ui/Shell';
 import { command, openDaily } from './ui/actions';
@@ -43,9 +44,22 @@ useSession.subscribe((s) => { if (s.phase === 'open' && !opened) { opened = true
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') commitAll(); });
 window.addEventListener('beforeunload', commitAll);
 
+const FAILED = 'flint.failedVersion';
+/** An update that does not work is undone by the app itself. Says so once. */
+function reportFailedUpdate(): void {
+  if (!failedVersion || localStorage.getItem(FAILED) === failedVersion) return;
+  localStorage.setItem(FAILED, failedVersion);
+  toast(`Flint ${failedVersion} did not work on this device, so the app went back to ${import.meta.env.VITE_APP_VERSION as string}. Your notes are fine.`, { ms: 60_000 });
+}
+
 function App() {
   const open = useSession((s) => s.phase === 'open');
-  useEffect(() => { void start(); }, []);
+  useEffect(() => {
+    // The first screen is there, so the apps know that this version starts.
+    tell('ready');
+    reportFailedUpdate();
+    void start();
+  }, []);
   return <>{open ? <Shell /> : <Gate />}<Toasts /></>;
 }
 

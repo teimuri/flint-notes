@@ -1,12 +1,12 @@
 /** Local stand-ins for the outside world, so Flint can be tested without touching a real Cloudflare account or the internet. */
 import { generateKeyPairSync } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { packRelease, version } from '../scripts/apps.mjs';
+import { fileHash, packRelease, version } from '../scripts/apps.mjs';
 import { FakeCloudflare } from './fakeCloudflare.mjs';
 
 export { KEY } from './fakeCloudflare.mjs';
@@ -24,7 +24,7 @@ export function testKey() {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
 
-/** The place where releases are published. `dir` comes from buildInterface; the server in each release reports that release's version. */
+/** The place where releases are published. `dir` comes from buildInterface; the server and the interface in each release report that release's version. */
 export async function startReleases(dir) {
   const files = new Map(); const asked = []; const state = { redirect: false };
   const server = createServer((req, res) => {
@@ -36,7 +36,8 @@ export async function startReleases(dir) {
   const port = await listen(server);
   return {
     port, asked, files, state, origin: `http://127.0.0.1:${port}`, base: `http://127.0.0.1:${port}/teimuri/flint-notes`,
-    publish(v, notes = ['Something new']) {
+    /** `shell` is what the release needs from an app. A `broken` one shows nothing. */
+    publish(v, notes = ['Something new'], { shell, broken = false } = {}) {
       const work = mkdtempSync(join(tmpdir(), 'flint-release-'));
       try {
         cpSync(dir, work, { recursive: true });
@@ -45,7 +46,20 @@ export async function startReleases(dir) {
           if (!text.includes(`"${version}"`)) throw new Error(`${name} does not say its version`);
           writeFileSync(join(work, name), text.replaceAll(`"${version}"`, `"${v}"`));
         }
-        const { zip, latest } = packRelease(work, { version: v, notes, date: '2026-12-26' }, testKey().privateKey);
+        const setup = JSON.parse(readFileSync(join(work, 'server/setup.json'), 'utf8')); let named = 0;
+        const own = new RegExp(`(?<![\\d.])${version.replaceAll('.', '\\.')}(?!\\.?\\d)`, 'g');
+        const main = /<script type="module"[^>]* src="\/([^"]+)"/.exec(readFileSync(join(work, 'index.html'), 'utf8'))[1];
+        for (const name of readdirSync(join(work, 'assets')).filter((f) => f.endsWith('.js')).map((f) => `assets/${f}`)) {
+          const text = readFileSync(join(work, name), 'utf8');
+          const changed = broken && name === main ? 'throw new Error("broken on purpose");' : text.replace(own, v);
+          if (text.search(own) >= 0) named++;
+          if (changed === text) continue;
+          writeFileSync(join(work, name), changed);
+          Object.assign(setup.files[`/${name}`], { hash: fileHash(join(work, name)), size: statSync(join(work, name)).size });
+        }
+        if (!named) throw new Error('the interface does not say its version');
+        writeFileSync(join(work, 'server/setup.json'), JSON.stringify(setup));
+        const { zip, latest } = packRelease(work, { version: v, notes, date: '2026-12-26', shell }, testKey().privateKey);
         files.set(`web-${v}/flint-web.zip`, Buffer.from(zip)); files.set('release/latest.json', latest);
       } finally { rmSync(work, { recursive: true, force: true }); }
     },

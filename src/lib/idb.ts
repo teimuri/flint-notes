@@ -13,6 +13,7 @@ let opening: Promise<IDBDatabase> | null = null;
 
 function database(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
+    // The apps can go back to the version before an update. If this number changes, that version must still be able to open what is stored.
     const req = indexedDB.open(NAME, 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore('items', { keyPath: 'id' });

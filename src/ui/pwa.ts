@@ -1,4 +1,4 @@
-import { native } from '../lib/native';
+import { ask, native } from '../lib/native';
 import { toast } from './ui';
 
 interface InstallPrompt extends Event { prompt: () => Promise<void> }
@@ -7,8 +7,9 @@ let prompt: InstallPrompt | null = null;
 export const canInstall = (): boolean => prompt !== null;
 export async function install(): Promise<void> { await prompt?.prompt(); prompt = null; }
 
-/** Loads the version of Flint that is on the server now. */
+/** Loads the version of Flint that is on the server now, or in the apps the one that was just installed. */
 export async function restart(): Promise<void> {
+  if (native) { await ask('restart'); return; }
   const reg = await navigator.serviceWorker.getRegistration();
   await reg?.update().catch(() => {});
   const worker = reg?.waiting ?? reg?.installing;

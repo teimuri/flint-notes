@@ -1,25 +1,24 @@
 /**
- * Publishes a new version of the server and the web version. Every copy of Flint then offers it under Settings > Connection.
- *   npm run release -- 1.4.1 "What is new" "Something else that is new"
- * The code goes to the main branch. The finished package goes to a tag, web-1.4.1, and the signed note about it to the release branch.
+ * Publishes a new version of the server, the web version and what the apps show. Every copy of Flint then offers it under Settings > Connection.
+ *   npm run release -- 1.5.1 "What is new" "Something else that is new"
+ * The code goes to the main branch. The finished package goes to a tag, web-1.5.1, and the signed note about it to the release branch.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildInterface, packRelease, version as current } from './apps.mjs';
+import { buildInterface, packRelease, releaseSettings, version as current } from './apps.mjs';
 import { bold, readIds, step, stop } from './cloudflare.mjs';
 
 const KEY = 'release-key.pem';
 const [version, ...notes] = process.argv.slice(2);
-if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version ?? '') || !notes.length) stop('Say which version this is and what is new, for example:\n  npm run release -- 1.4.1 "Faster search"');
+if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version ?? '') || !notes.length) stop('Say which version this is and what is new, for example:\n  npm run release -- 1.5.1 "Faster search"');
 if (!existsSync(KEY)) stop(`${KEY} is missing. Without it, nobody's copy of Flint accepts the release.`);
 
-const settings = readFileSync('shared/release.ts', 'utf8');
-const RELEASES = /RELEASES = '([^']+)'/.exec(settings)[1];
+const { RELEASES, RELEASE_KEY } = releaseSettings;
 const privateKey = createPrivateKey(readFileSync(KEY));
-if (createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).toString('base64') !== /RELEASE_KEY = '([^']+)'/.exec(settings)[1]) stop(`${KEY} does not belong to RELEASE_KEY in shared/release.ts.`);
+if (createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).toString('base64') !== RELEASE_KEY) stop(`${KEY} does not belong to RELEASE_KEY in shared/release.ts.`);
 
 function git(args, options = {}) {
   const r = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28, ...options });
