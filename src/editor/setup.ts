@@ -13,6 +13,7 @@ import { WRAP_KEYS, noteKeymap } from './commands';
 import { editorTracking, noteContext, sameCell } from './context';
 import { noteLanguage } from './grammar';
 import { cellSetup } from '../tables/view';
+import { rightClick } from './rightClick';
 import { inlinePreview, livePreview, sourceStyling } from './livePreview';
 
 export const modeSlot = new Compartment();
@@ -60,6 +61,7 @@ const writing: Extension = [
   wrapSelection,
   pasteLink,
   noteCompletion,
+  rightClick,
 ];
 
 /** The editor in a table cell: links, formatting and suggestions work as in the note, blocks do not. */

@@ -358,18 +358,26 @@ function ContextMenu() {
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect();
     setAt({ left: Math.max(6, Math.min(menu.x, innerWidth - r.width - 6)), top: Math.max(6, Math.min(menu.y, innerHeight - r.height - 6)), ready: true });
-    ref.current!.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+  }, [menu]);
+  // The menu leaves the focus where it is, so that the phone's keyboard stays, and takes these keys from there.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      const items = [...ref.current!.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'ArrowDown') items[(i + 1) % items.length]?.focus();
+      else if (e.key === 'ArrowUp') items[(Math.max(i, 0) - 1 + items.length) % items.length]?.focus();
+      else if (e.key === 'Escape' || e.key === 'Tab') { close(); if (i >= 0) before?.focus(); }
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [menu]);
   return (
     <div className="menu-layer" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }} onContextMenu={(e) => { e.preventDefault(); close(); }}>
-      <div className="menu" role="menu" ref={ref} style={{ left: at.left, top: at.top, visibility: at.ready ? 'visible' : 'hidden' }}
-        onKeyDown={(e) => {
-          const items = [...ref.current!.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
-          const i = items.indexOf(document.activeElement as HTMLElement);
-          if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
-          if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
-          if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(); }
-        }}>
+      <div className="menu" role="menu" ref={ref} style={{ left: at.left, top: at.top, visibility: at.ready ? 'visible' : 'hidden' }}>
         {menu.items.map((item, i) => (item.separator ? <hr key={i} /> : (
           <button key={i} role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} className={`${item.danger ? 'is-danger' : ''}${item.checked ? ' is-checked' : ''}`} onClick={() => { close(); item.run?.(); }}>{item.label}</button>
         )))}

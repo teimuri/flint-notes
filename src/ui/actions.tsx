@@ -259,6 +259,8 @@ export const COMMANDS: AppCommand[] = [
   editor('codeblock', 'Insert code block', edit.insertCodeBlock),
   editor('table', 'Insert table', insertTable),
   editor('mathblock', 'Insert math block', edit.insertMathBlock),
+  editor('rule', 'Insert horizontal line', edit.insertRule),
+  editor('footnote', 'Insert footnote', edit.insertFootnote),
   ...[1, 2, 3, 4, 5, 6].map((n) => editor(`h${n}`, `Heading ${n}`, edit.setHeading(n), `Mod+Alt+${n}`)),
   editor('undo', 'Undo', edit.undoStep, 'Mod+Z'),
   editor('redo', 'Redo', redo, 'Mod+Shift+Z'),

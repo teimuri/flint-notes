@@ -57,9 +57,11 @@ The full list is in Settings > Shortcuts.
 
 ## Tables
 
+To add one, right-click an empty place in a note and choose **Insert > Table**, or press Cmd+P and type "table".
+
 Click a cell to type in it. Tab and the arrow keys go to the next cell, Enter to the one below, and Shift+Enter starts a new line in the same cell. Enter in the last row adds a row, Escape leaves the table.
 
-The buttons at the edge of a table add, move, sort and delete rows and columns. A right-click or a long press on a cell shows the same, and **Edit as text**. Cells copied from Google Sheets or Excel can be pasted into a note as a new table, or into a cell to fill the table from there.
+The buttons at the edge of a table add, move, sort and delete rows and columns. A right-click or a long press on a cell shows the same, and **Edit as text**. Drag across cells, or click one and Shift+click another, to choose several. Then copy, paste, clear or delete them. Cells copied from Google Sheets or Excel can be pasted into a note as a new table, or into a cell to fill the table from there.
 
 Tables are saved as ordinary Markdown, so other Markdown apps can read them.
 

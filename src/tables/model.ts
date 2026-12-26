@@ -58,6 +58,16 @@ const withNew = <T>(list: readonly T[], at: number, item: T): T[] => [...list.sl
 
 export const setCell = (t: Table, row: number, column: number, text: string): Table =>
   ({ ...t, rows: t.rows.map((r, i) => (i === row ? r.map((c, j) => (j === column ? toCell(text) : c)) : r)) });
+/** A block of cells, the last row and column included. */
+export interface Block { top: number; bottom: number; left: number; right: number }
+const inside = (b: Block, row: number, column: number): boolean => row >= b.top && row <= b.bottom && column >= b.left && column <= b.right;
+/** Puts the same text in every cell of a block. */
+export const setBlock = (t: Table, b: Block, text = ''): Table => ({ ...t, rows: t.rows.map((r, i) => r.map((c, j) => (inside(b, i, j) ? toCell(text) : c))) });
+export const readBlock = (t: Table, b: Block): string[][] => t.rows.slice(b.top, b.bottom + 1).map((r) => r.slice(b.left, b.right + 1).map(fromCell));
+/** The heading stays. */
+export const removeRows = (t: Table, b: Block): Table => ({ ...t, rows: t.rows.filter((_, i) => !i || i < b.top || i > b.bottom) });
+export const removeColumns = (t: Table, b: Block): Table => { const keep = (_: string, i: number) => i < b.left || i > b.right; return { ...t, rows: t.rows.map((r) => r.filter(keep)), rule: t.rule.filter(keep) }; };
+
 export const addRow = (t: Table, at: number): Table => ({ ...t, rows: withNew(t.rows, Math.max(1, at), t.rows[0]!.map(() => '')) });
 export const removeRow = (t: Table, row: number): Table => ({ ...t, rows: without(t.rows, row) });
 export const moveRow = (t: Table, from: number, to: number): Table => ({ ...t, rows: swap(t.rows, from, to) });

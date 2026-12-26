@@ -4,8 +4,40 @@
 export function readGrid(data: DataTransfer | null): string[][] | null {
   if (!data) return null;
   const html = data.getData('text/html');
+  const own = fromFlint(html);
+  if (own) return own;
   const rows = /<table[\s>]/i.test(html) ? fromHtml(html) : fromTabs(data.getData('text/plain'));
   return rows && rows.length * Math.max(...rows.map((r) => r.length)) > 1 && rows.some((r) => r.some(Boolean)) ? rows : null;
+}
+
+/** Cells copied in Flint carry their Markdown along. */
+function fromFlint(html: string): string[][] | null {
+  if (!html.includes('data-flint')) return null;
+  try {
+    const cells: unknown = JSON.parse(new DOMParser().parseFromString(html, 'text/html').querySelector<HTMLElement>('table[data-flint]')?.dataset.flint ?? '');
+    return Array.isArray(cells) && cells.length && cells.every((r) => Array.isArray(r) && r.length && r.every((c) => typeof c === 'string')) ? cells as string[][] : null;
+  } catch { return null; }
+}
+
+/** Puts cells on the clipboard: as a table for spreadsheets and documents, as text for everything else. */
+export function writeGrid(data: DataTransfer, cells: string[][], drawn: HTMLElement[][]): void {
+  const table = document.createElement('table');
+  table.dataset.flint = JSON.stringify(cells);
+  for (const row of drawn) { const tr = table.insertRow(); for (const cell of row) copyInto(tr.insertCell(), cell); }
+  data.setData('text/html', table.outerHTML);
+  data.setData('text/plain', drawn.map((row) => row.map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim()).join('\t')).join('\n'));
+}
+function copyInto(to: HTMLElement, from: Node): void {
+  for (const node of from.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) to.append(node.textContent ?? '');
+    else if (node instanceof HTMLBRElement) to.append(document.createElement('br'));
+    else if (node instanceof HTMLElement) {
+      let into = to;
+      if (node instanceof HTMLAnchorElement && /^https?:/.test(node.href)) { const a = document.createElement('a'); a.href = node.href; into = a; } else if (/^(STRONG|EM)$/.test(node.tagName)) into = document.createElement(node.tagName);
+      copyInto(into, node);
+      if (into !== to) to.append(into);
+    }
+  }
 }
 
 function fromTabs(text: string): string[][] | null {

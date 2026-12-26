@@ -136,6 +136,75 @@ export async function run({ browser, url }) {
     await page.setViewportSize({ width: 1360, height: 860 });
   });
 
+  await test('dragging chooses several cells, to copy, clear, fill and delete', async () => {
+    await writeNote(page, 'Block', 'Top\n\n| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | [five](https://example.com/5) | 6 |\n| 7 | 8 | 9 |\n\nEnd\n');
+    const drag = async (from, to) => {
+      const [a, b] = [await cell(...from).boundingBox(), await cell(...to).boundingBox()];
+      await page.mouse.move(a.x + 8, a.y + 8); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2 + 8, (a.y + b.y) / 2 + 8); await page.mouse.move(b.x + 10, b.y + 10); await page.mouse.up();
+    };
+    const chosen = () => pane.locator('.is-chosen').allInnerTexts().then((x) => x.join());
+    const clipboard = (type, cells) => page.evaluate(([t, given]) => {
+      const data = new DataTransfer(); for (const [k, v] of Object.entries(given ?? {})) data.setData(k, v);
+      document.activeElement.dispatchEvent(new ClipboardEvent(t, { clipboardData: data, bubbles: true, cancelable: true }));
+      return { 'text/html': data.getData('text/html'), 'text/plain': data.getData('text/plain') };
+    }, [type, cells]);
+    const text = async () => (await rows()).filter((_, i) => i !== 1).map((r) => r.join()).join(' / ');
+    await drag([1, 0], [2, 1]);
+    assert.equal(await chosen(), '1,2,4,five'); assert.equal(await open().count(), 0);
+    await page.screenshot({ path: `${OUT}/table-chosen.png` });
+    const copied = await clipboard('copy');
+    assert.equal(copied['text/plain'], '1\t2\n4\tfive'); assert.match(copied['text/html'], /<a href="https:\/\/example.com\/5">five<\/a>/);
+    await key('Delete');
+    assert.equal(await text(), 'a,b,c / ,,3 / ,,6 / 7,8,9'); assert.equal((await chosen()).replaceAll(/\s/g, ''), ',,,');
+    await key('ControlOrMeta+z');
+    assert.equal(await text(), 'a,b,c / 1,2,3 / 4,[five](https://example.com/5),6 / 7,8,9');
+    // Pasted at the last cell, the table grows. The Markdown comes along.
+    await cell(3, 2).click(); await open().waitFor(); await clipboard('paste', copied);
+    await until(async () => (await text()) === 'a,b,c, / 1,2,3, / 4,[five](https://example.com/5),6, / 7,8,1,2 / ,,4,[five](https://example.com/5)', 'the copied cells are pasted');
+    await key('Escape');
+    // From the text of an open cell into another one, then on with the keyboard.
+    await cell(1, 0).click(); await open().waitFor(); await drag([1, 0], [1, 1]);
+    assert.equal(await chosen(), '1,2');
+    await key('Shift+ArrowDown'); assert.equal(await chosen(), '1,2,4,five');
+    await clipboard('paste', { 'text/plain': 'x' });
+    assert.equal(await text(), 'a,b,c, / x,x,3, / x,x,6, / 7,8,1,2 / ,,4,[five](https://example.com/5)');
+    await key('q'); await open().waitFor();
+    await until(async () => (await rows())[2][0] === 'q', 'typing replaces the first cell');
+    await key('Escape');
+    await drag([2, 0], [3, 0]); await cell(3, 0).click({ button: 'right' }); await pick('Delete 2 rows');
+    assert.equal(await text(), 'a,b,c, / q,x,3, / ,,4,[five](https://example.com/5)');
+    await cell(1, 1).click(); await open().waitFor(); await key('Escape');
+    await cell(0, 1).click(); await cell(0, 2).click({ modifiers: ['Shift'] }); await cell(0, 2).click({ button: 'right' }); await pick('Delete 2 columns');
+    assert.equal(await text(), 'a, / q, / ,[five](https://example.com/5)');
+    await drag([0, 0], [1, 0]); assert.equal(await chosen(), 'a,q');
+    await page.locator('.cm-line', { hasText: 'Top' }).click(); assert.equal(await pane.locator('.is-chosen').count(), 0);
+    await openNote(page, 'Papers');
+  });
+
+  await test('a right-click on empty space only moves the cursor, and offers what can be inserted', async () => {
+    await writeNote(page, 'Menu', 'First line\n\nSecond line\n\n');
+    const selection = () => page.evaluate(() => { const v = document.querySelector('.pane.is-focused .cm-content').cmTile.view; const m = v.state.selection.main; return [m.from, m.to]; });
+    const line = (n) => pane.locator('.cm-line').nth(n);
+    await line(1).click({ button: 'right', position: { x: 200, y: 8 } });
+    await page.getByRole('menuitem', { name: 'Insert table' }).waitFor();
+    assert.deepEqual(await selection(), [11, 11]); assert.equal(await page.evaluate(() => String(getSelection())), '');
+    await page.screenshot({ path: `${OUT}/right-click.png` });
+    await key('Escape');
+    await line(0).click({ button: 'right', position: { x: 300, y: 8 } });
+    await page.getByRole('menuitem', { name: 'Insert table' }).waitFor(); assert.deepEqual(await selection(), [10, 10]); await key('Escape');
+    await line(1).click({ button: 'right', position: { x: 60, y: 8 } }); await page.getByRole('menuitem', { name: 'Paste' }).waitFor();
+    for (let i = 0; i < 6; i++) await key('ArrowDown'); // the keyboard works in the menu
+    await key('Enter');
+    await until(async () => /^First line\n\n---\n+Second line/.test(await source(page)), 'the line is in place');
+    await page.locator('.note-scroll').last().click({ button: 'right', position: { x: 300, y: 600 } }); await pick('Insert table');
+    await open().waitFor(); await page.keyboard.type('Name');
+    assert.match(await source(page), /Second line\n+\| Name/);
+    await key('Escape');
+    await line(0).click(); await key('End'); await page.locator('.note-scroll').last().click({ button: 'right', position: { x: 300, y: 700 } }); await pick('Insert footnote'); await page.keyboard.type('More');
+    assert.match(await source(page), /\[\^1\]\n\n\[\^1\]: More$/);
+    await openNote(page, 'Papers');
+  });
+
   await test('a change from another device keeps the open cell', async () => {
     await saved(page);
     const other = await newPage(browser); await other.goto(url); await unlock(other); await openNote(other, 'Papers');

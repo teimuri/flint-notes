@@ -146,6 +146,17 @@ export const insertCodeBlock: Command = (view) => {
   return true;
 };
 export const insertCallout: Command = (view) => { insertBlock(view, '> [!note] Title\n> ', 16 + 2); return true; };
+export const insertRule: Command = (view) => { insertBlock(view, '---\n'); return true; };
+/** Puts a number at the cursor and goes on with the text of the footnote, at the end of the note. */
+export const insertFootnote: Command = (view) => {
+  const { doc, selection: { main } } = view.state;
+  const text = doc.toString();
+  const n = 1 + Math.max(0, ...[...text.matchAll(/\[\^(\d+)\]/g)].map((m) => Number(m[1])));
+  const mark = `[^${n}]`;
+  const note = `${main.to === doc.length || !text.endsWith('\n') ? '\n\n' : text.endsWith('\n\n') ? '' : '\n'}${mark}: `;
+  view.dispatch({ changes: [{ from: main.to, insert: mark }, { from: doc.length, insert: note }], selection: { anchor: doc.length + mark.length + note.length }, userEvent: 'input', scrollIntoView: true });
+  return true;
+};
 export const insertMathBlock: Command = (view) => { insertBlock(view, '$$\n\n$$', 3); return true; };
 
 /** Steps back in the editor in use. In a table cell with nothing left to undo, it goes on in the note. */

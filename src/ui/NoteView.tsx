@@ -13,6 +13,7 @@ import { getIndex } from '../vault/linkIndex';
 import { cleanName, isValidName } from '../vault/ops';
 import { getEntry, getSettings, useVault } from '../vault/store';
 import type { EditorMode, Note } from '../vault/types';
+import { offerInsert } from '../editor/rightClick';
 import { cellSetup, goToEnd } from '../tables/view';
 import { attachFiles, importDropped, rename } from './actions';
 import { Properties } from './Properties';
@@ -88,7 +89,14 @@ export function NoteView({ tabId, leafId, noteId, mode }: { tabId: string; leafI
         const target = e.target as Element;
         if (mode === 'read' || (target !== e.currentTarget && !target.classList.contains('note-sizer'))) return;
         const view = editor.current;
-        if (view && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); goToEnd(view); }
+        if (view && e.button === 0 && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); goToEnd(view); }
+      }}
+      onContextMenu={(e) => {
+        const target = e.target as Element;
+        const view = editor.current;
+        if (mode === 'read' || !view || (target !== e.currentTarget && !target.classList.contains('note-sizer')) || !matchMedia('(hover: hover)').matches) return;
+        goToEnd(view);
+        offerInsert(view, e.nativeEvent, true);
       }}>
       <div className="note-sizer">
         <Title note={note} onDone={() => editor.current?.focus()} />

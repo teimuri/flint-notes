@@ -2,7 +2,7 @@
  * Tables that are edited where they are drawn. A click puts a small editor in that one cell, and everything typed goes straight into the
  * note's text, so saving, syncing and undo work as for any other typing. The other tools change the rows or columns of the same text.
  */
-import { isolateHistory } from '@codemirror/commands';
+import { isolateHistory, redo } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import { EditorSelection, EditorState, type Extension, Facet, Prec } from '@codemirror/state';
 import { EditorView, WidgetType, keymap } from '@codemirror/view';
@@ -17,13 +17,14 @@ import { renderMarkdown } from '../markdown/render';
 import { getSettings } from '../vault/store';
 import { type MenuItem, showMenu } from '../ui/ui';
 import * as model from './model';
-import { type Table, fromCell, readTable, writeTable } from './model';
-import { readGrid } from './paste';
+import { type Block, type Table, fromCell, readTable, writeTable } from './model';
+import { readGrid, writeGrid } from './paste';
 import './tables.css';
 
 /** Everything the editor in a cell can do apart from moving between cells. The note's editor hands it over, see setup.ts and NoteView. */
 export const cellSetup = Facet.define<() => Extension>();
 
+interface At { row: number; column: number }
 type Spot = 'start' | 'end' | 'all' | number | { x: number; y: number };
 const tables = new WeakMap<HTMLElement, TableView>();
 
@@ -55,8 +56,12 @@ class TableView {
   /** The text the table on screen was drawn from. While a cell is edited, `source` is ahead of it. */
   private drawn = '';
   private open: { row: number; column: number; cell: HTMLElement; before: Node[]; editor: EditorView } | null = null;
+  /** Several chosen cells: where the choice began and where it goes to. */
+  private chosen: { from: At; to: At } | null = null;
+  /** Has the focus while cells are chosen, so that the keyboard and the clipboard work on them. */
+  private readonly box = document.createElement('textarea');
   /** The cell the row and column buttons belong to. */
-  private at = { row: 0, column: 0 };
+  private at: At = { row: 0, column: 0 };
   private stop = () => {};
   private readonly resize = new ResizeObserver(() => this.view.requestMeasure());
   private readonly tools = [
@@ -72,6 +77,9 @@ class TableView {
     this.resize.observe(this.dom);
     this.dom.addEventListener('mousedown', this.press);
     this.dom.addEventListener('contextmenu', this.context);
+    // A right-click would select the word below it.
+    this.dom.addEventListener('selectstart', (e) => { if (!(e.target instanceof HTMLTextAreaElement) && !(e.target as Node).parentElement?.closest('.table-cell-editor')) e.preventDefault(); });
+    this.setUpBox();
     this.dom.addEventListener('mouseover', (e) => { const spot = this.spotOf(e.target as Element); if (spot && !this.open) this.place(spot.row, spot.column); });
     this.dom.addEventListener('scroll', () => this.place(this.at.row, this.at.column), true);
   }
@@ -79,6 +87,7 @@ class TableView {
   destroy(): void {
     this.resize.disconnect();
     this.stop();
+    this.unchoose();
     const { open } = this;
     this.open = null;
     open?.editor.destroy();
@@ -90,18 +99,21 @@ class TableView {
   private draw(): void {
     // A wide table stays where it was scrolled to.
     const { scrollLeft = 0 } = this.table?.parentElement ?? {};
+    if (this.chosen && document.activeElement === this.box) setTimeout(() => { if (this.chosen) { this.box.focus({ preventScroll: true }); this.box.select(); } });
     this.stop();
     this.dom.innerHTML = renderMarkdown(this.source, getSettings());
     this.stop = hydrate(this.dom, this.view.state.facet(noteContext));
     this.drawn = this.source;
     this.table = this.dom.querySelector('table');
-    if (this.table && !this.view.state.readOnly) this.dom.append(...this.tools);
+    if (this.table && !this.view.state.readOnly) this.dom.append(...this.tools, this.box);
+    if (this.chosen && !this.cellAt(this.block().bottom, this.block().right)) this.unchoose();
+    this.paint();
     if (scrollLeft && this.table) this.table.parentElement!.scrollLeft = scrollLeft;
   }
 
   private cellAt = (row: number, column: number): HTMLTableCellElement | undefined => this.table?.rows[row]?.cells[column];
-  private spotOf(target: Element): { row: number; column: number } | null {
-    const cell = target.closest<HTMLTableCellElement>('td, th');
+  private spotOf(target: Element | null): At | null {
+    const cell = target?.closest<HTMLTableCellElement>('td, th');
     return cell && this.table?.contains(cell) ? { row: (cell.parentElement as HTMLTableRowElement).rowIndex, column: cell.cellIndex } : null;
   }
 
@@ -122,26 +134,138 @@ class TableView {
     columnTool.style.top = `${top.top - home.top}px`;
     sortTool.style.left = `${Math.min(top.right, frame.right) - home.left}px`;
     sortTool.style.top = `${top.top - home.top + top.height / 2}px`;
-    sortTool.hidden = row > 0 || !!this.open || this.table!.rows.length < 3;
+    // In a very narrow heading it would cover the text. The column's menu can sort, too.
+    sortTool.hidden = row > 0 || !!this.open || this.table!.rows.length < 3 || top.width < 52;
     for (const [tool, away] of [[columnTool, top.right < frame.left + 20 || top.left > frame.right - 20], [rowTool, false]] as const) tool.hidden = away;
     this.dom.classList.add('has-tools');
   }
 
   private press = (e: MouseEvent): void => {
     const target = e.target as Element;
-    if (target.closest('.table-cell-editor')) return;
-    if (e.button !== 0 || target.closest('a, button, input, summary, audio, video')) return;
-    e.preventDefault();
-    const spot = this.spotOf(target);
-    if (spot) this.edit(spot.row, spot.column, { x: e.clientX, y: e.clientY });
-    else if (!this.table) this.asText();
+    const editing = !!target.closest('.table-cell-editor');
+    if (e.button !== 0 || e.ctrlKey || (!editing && target.closest('a, button, input, summary, audio, video'))) return;
+    const start = this.spotOf(target);
+    const first = this.chosen?.from ?? this.open;
+    if (e.shiftKey && !editing && start && first) { e.preventDefault(); this.choose({ row: first.row, column: first.column }, start); return; }
+    if (!editing) e.preventDefault();
+    if (!start) { if (!this.table) this.asText(); return; }
+    // Letting go in the same cell opens it. Dragging into another one chooses all cells in between.
+    let last = start;
+    const move = (m: MouseEvent) => {
+      if (!(m.buttons & 1)) { end(); return; }
+      const over = this.spotOf(document.elementFromPoint(m.clientX, m.clientY));
+      if (over && (over.row !== last.row || over.column !== last.column)) { last = over; this.choose(start, over); }
+      const wrap = this.table?.parentElement;
+      const edge = wrap?.getBoundingClientRect();
+      if (this.chosen && wrap && edge) wrap.scrollLeft += m.clientX > edge.right - 24 ? 14 : m.clientX < edge.left + 24 ? -14 : 0;
+    };
+    const up = (u: MouseEvent) => { end(); if (last === start && !editing && this.spotOf(u.target as Element)) this.edit(start.row, start.column, { x: e.clientX, y: e.clientY }); };
+    const end = () => { window.removeEventListener('mousemove', move, true); window.removeEventListener('mouseup', up, true); };
+    window.addEventListener('mousemove', move, true);
+    window.addEventListener('mouseup', up, true);
   };
+
+  /* ---- Several cells ---- */
+
+  private block(): Block {
+    const { from, to } = this.chosen!;
+    return { top: Math.min(from.row, to.row), bottom: Math.max(from.row, to.row), left: Math.min(from.column, to.column), right: Math.max(from.column, to.column) };
+  }
+  private choose(from: At, to: At): void {
+    if (this.view.state.readOnly || !this.cellAt(from.row, from.column) || !this.cellAt(to.row, to.column)) return;
+    this.close();
+    this.anchor();
+    this.chosen = { from, to };
+    this.paint();
+    window.addEventListener('mousedown', this.away, true);
+    // The clipboard only works where something is selected.
+    this.box.value = 'cells';
+    this.box.focus({ preventScroll: true });
+    this.box.select();
+    this.cellAt(to.row, to.column)!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  private unchoose(): void {
+    window.removeEventListener('mousedown', this.away, true);
+    this.chosen = null;
+    this.paint();
+  }
+  private away = (e: MouseEvent): void => { if (!this.dom.contains(e.target as Node) && !(e.target as Element).closest('.menu-layer')) this.unchoose(); };
+  private paint(): void {
+    const b = this.chosen && this.block();
+    this.dom.classList.toggle('has-chosen', !!b);
+    for (const [i, row] of [...this.table?.rows ?? []].entries()) for (const [j, cell] of [...row.cells].entries()) cell.classList.toggle('is-chosen', !!b && i >= b.top && i <= b.bottom && j >= b.left && j <= b.right);
+  }
+  /** Changes the chosen cells and leaves them chosen. */
+  private changeChosen(make: (t: Table, b: Block) => Table, to?: At): void {
+    if (!this.chosen) return;
+    const { from, to: end } = this.chosen;
+    const b = this.block();
+    this.change((t) => make(t, b));
+    if (to) this.choose({ row: b.top, column: b.left }, to); else this.choose(from, end);
+  }
+  private copyChosen(data: DataTransfer | null): void {
+    if (!this.chosen || !data) return;
+    const b = this.block();
+    const drawn = [...this.table!.rows].slice(b.top, b.bottom + 1).map((r) => [...r.cells].slice(b.left, b.right + 1));
+    writeGrid(data, model.readBlock(readTable(this.source), b), drawn);
+  }
+
+  private setUpBox(): void {
+    const { box } = this;
+    box.className = 'table-keys';
+    box.tabIndex = -1;
+    box.setAttribute('aria-label', 'Chosen cells');
+    box.addEventListener('blur', () => setTimeout(() => { if (this.chosen && document.hasFocus() && document.activeElement !== box && !document.activeElement?.closest('.menu')) this.unchoose(); }));
+    box.addEventListener('copy', (e) => { e.preventDefault(); this.copyChosen(e.clipboardData); });
+    box.addEventListener('cut', (e) => { e.preventDefault(); this.copyChosen(e.clipboardData); this.changeChosen((t, b) => model.setBlock(t, b)); });
+    box.addEventListener('paste', (e) => {
+      e.preventDefault();
+      if (!this.chosen) return;
+      const cells = readGrid(e.clipboardData) ?? [[e.clipboardData?.getData('text/plain') ?? '']];
+      const { top, left } = this.block();
+      if (cells.length === 1 && cells[0]!.length === 1) this.changeChosen((t, b) => model.setBlock(t, b, cells[0]![0]));
+      else this.changeChosen((t) => model.fillCells(t, top, left, cells), { row: top + cells.length - 1, column: left + Math.max(...cells.map((r) => r.length)) - 1 });
+    });
+    box.addEventListener('keydown', (e) => {
+      if (!this.chosen || e.isComposing) return;
+      const { from, to } = this.chosen;
+      const b = this.block();
+      const mod = e.metaKey || e.ctrlKey;
+      const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+      if (step && !mod) {
+        const next = { row: to.row + step[0]!, column: to.column + step[1]! };
+        this.choose(e.shiftKey ? from : next, next);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') this.changeChosen((t, x) => model.setBlock(t, x));
+      else if (e.key === 'Escape') { this.unchoose(); this.leave(); }
+      else if (e.key === 'Enter' || e.key === 'F2' || e.key === 'Tab') this.edit(b.top, b.left);
+      else if (mod && e.key.toLowerCase() === 'a') this.choose({ row: 0, column: 0 }, { row: this.rows - 1, column: this.columns - 1 });
+      else if (mod && e.key.toLowerCase() === 'z') { (e.shiftKey ? redo : undoStep)(this.view); if (this.dom.isConnected) this.choose(from, to); }
+      // Typing replaces the first cell. The letter itself arrives in the editor that opens here.
+      else { if (!mod && !e.altKey && e.key.length === 1) this.edit(b.top, b.left, 'all'); return; }
+      e.preventDefault();
+    });
+  }
 
   private context = (e: MouseEvent): void => {
     const spot = this.spotOf(e.target as Element);
     // In the cell being edited, the usual menu with spelling and Paste is more useful.
     if (!spot || (e.target as Element).closest('.table-cell-editor')) return;
     e.preventDefault();
+    const b = this.chosen && this.block();
+    if (b && spot.row >= b.top && spot.row <= b.bottom && spot.column >= b.left && spot.column <= b.right) {
+      const { from, to } = this.chosen!;
+      const [rows, columns] = [b.bottom - Math.max(1, b.top) + 1, b.right - b.left + 1];
+      const again = (run: () => void) => () => { this.choose(from, to); run(); };
+      const clipboard = (what: string) => again(() => { document.execCommand(what); });
+      showMenu(e, [
+        { label: 'Cut', run: clipboard('cut') }, { label: 'Copy', run: clipboard('copy') },
+        { label: 'Clear cells', run: again(() => this.changeChosen((t, x) => model.setBlock(t, x))) }, { label: '', separator: true },
+        ...(rows > 0 ? [{ label: rows > 1 ? `Delete ${rows} rows` : 'Delete row', danger: true, run: () => this.change((t) => model.removeRows(t, b)) }] : []),
+        ...(columns < this.columns ? [{ label: columns > 1 ? `Delete ${columns} columns` : 'Delete column', danger: true, run: () => this.change((t) => model.removeColumns(t, b)) }] : []),
+      ]);
+      return;
+    }
+    this.unchoose();
     showMenu(e, [
       ...this.rowMenu(spot.row), { label: '', separator: true }, ...this.columnMenu(spot.column), { label: '', separator: true },
       { label: 'Edit as text', run: () => this.asText() },
@@ -185,6 +309,12 @@ class TableView {
     return lead < 0 ? null : at + lead;
   }
 
+  /** The note's own cursor waits at the table, so that undo and switching to another view stay here. */
+  private anchor(): void {
+    const from = this.from();
+    if (from !== null && this.view.state.selection.main.head !== from) this.view.dispatch({ selection: { anchor: from } });
+  }
+
   /** Writes a new version into the note, changing only the part that differs. */
   private save(next: string, typing?: 'first' | 'more'): boolean {
     const old = this.source;
@@ -199,7 +329,7 @@ class TableView {
     // Undo takes back a stretch of typing at a time, but never more than one cell.
     this.view.dispatch({
       changes: { from: from + start, to: from + old.length - end, insert: next.slice(start, next.length - end) },
-      userEvent: typing ? 'input.type' : 'input.table', annotations: typing === 'first' ? isolateHistory.of('before') : typing ? sameCell.of(true) : [],
+      userEvent: typing ? 'input.type' : 'input.table', annotations: typing === 'first' ? isolateHistory.of('before') : typing ? sameCell.of(true) : isolateHistory.of('full'),
     });
     return true;
   }
@@ -243,9 +373,7 @@ class TableView {
     this.table!.style.tableLayout = 'fixed';
     [...this.table!.rows[0]!.cells].forEach((c, i) => { c.style.width = `${widths[i]}px`; });
 
-    // The note's own cursor waits at the table, so that undo and switching to another view stay here.
-    const from = this.from();
-    if (from !== null && this.view.state.selection.main.head !== from) this.view.dispatch({ selection: { anchor: from } });
+    this.anchor();
     let typed = false;
     const editor = new EditorView({
       state: EditorState.create({
@@ -284,6 +412,7 @@ class TableView {
   }
 
   close(): void {
+    if (this.chosen) this.unchoose();
     const { open } = this;
     if (!open) return;
     this.open = null;
