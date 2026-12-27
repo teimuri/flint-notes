@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { packRelease, releaseSettings } from '../../scripts/apps.mjs';
 import { LATEST, RELEASES, NEEDS_SHELL, RELEASE_KEY, SHELL, isReleaseFile, packageOf } from '../../shared/release';
-import { compare, isNewer, latestRelease, openRelease } from '../../src/lib/release';
+import { compare, isNewer, latestRelease, missed, openRelease } from '../../src/lib/release';
 
 const newKeys = () => generateKeyPairSync('ec', { namedCurve: 'P-256', publicKeyEncoding: { type: 'spki', format: 'der' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const keys = newKeys(); const key = keys.publicKey.toString('base64');
@@ -44,6 +44,18 @@ describe('updates', () => {
     expect(new TextDecoder().decode(await file('/server/index.js'))).toBe('export default {} // ünïcode');
     expect(new TextDecoder().decode(await file('/csp.txt'))).toBe('only for the apps');
     await expect(file('/missing.js')).rejects.toThrow('incomplete');
+  });
+  it('lists what was new in every version someone has missed', async () => {
+    const history = ['1.10.0', '1.9.0', '1.8.1'].map((version) => ({ version, date: '2026-12-26', notes: [`In ${version}`] }));
+    const { latest } = packRelease(dir, { version: '2.0.0', notes: ['Faster'], date: '2026-12-26', history }, keys.privateKey);
+    const release = await latestRelease(from(latest), key);
+    const since = (now: string) => missed(release, now).map((c) => c.version);
+    expect(since('1.10.0')).toEqual(['2.0.0']);
+    expect(since('1.8.1')).toEqual(['2.0.0', '1.10.0', '1.9.0']);
+    expect(since('')).toEqual(['2.0.0', '1.10.0', '1.9.0', '1.8.1']); // servers from before 1.4 do not say
+    expect(since('2.0.0')).toEqual(['2.0.0']); // only the app around the interface is older
+    expect(missed(release, '1.9.0')[1]).toEqual(history[0]);
+    expect(missed(await latestRelease(from(made.latest), key), '1.0.0').map((c) => c.notes)).toEqual([['Faster']]); // from before releases had this
   });
   it('tells what a new version is for', () => {
     const app = { kind: 'mac', version: '1.5.0', shell: 1, failed: '', outer: '', fixed: '' } as const; const next = { version: '1.6.0', shell: 1 };

@@ -97,11 +97,11 @@ export function sourceOf(paths) {
 }
 
 /** Turns a folder from buildInterface into a release: one zip, and a signed note that says what is in it. src/lib/release.ts reads both. */
-export function packRelease(dir, { version: v, notes, date, shell = releaseSettings.NEEDS_SHELL, apps }, privateKey) {
+export function packRelease(dir, { version: v, notes, date, shell = releaseSettings.NEEDS_SHELL, apps, history }, privateKey) {
   const files = Object.fromEntries(listFiles(dir).map((f) => [relative(dir, f), readFileSync(f)]).sort(([a], [b]) => (a < b ? -1 : 1)));
   // A fixed date, so the same files always give the same zip.
   const zip = zipSync(files, { level: 9, mtime: new Date(2026, 0, 1) });
-  const release = JSON.stringify({ format: 1, version: v, sha256: createHash('sha256').update(zip).digest('hex'), size: zip.length, shell, apps, date, notes });
+  const release = JSON.stringify({ format: 1, version: v, sha256: createHash('sha256').update(zip).digest('hex'), size: zip.length, shell, apps, date, notes, history });
   const signature = sign('sha256', Buffer.from(release), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64');
   return { zip, latest: `${JSON.stringify({ release, signature }, null, 2)}\n` };
 }

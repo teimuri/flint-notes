@@ -96,6 +96,9 @@ input::placeholder, textarea::placeholder { color: var(--text-faint); }
 input[type='range'] { accent-color: var(--link); }
 input[type='color'] { width: 44px; height: 30px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }
 .licences { margin: 0; font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+/* Someone who is many versions behind scrolls here, so that the button below stays in sight. */
+.missed-versions { display: grid; gap: 14px; max-height: min(300px, 38dvh); overflow: auto; flex: none; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
+.missed-versions h3 { margin: 0 0 6px; font-size: 13px; font-weight: 620; color: var(--text-muted); }
 .notes-list { margin: 0; padding-left: 18px; list-style: disc; display: grid; gap: 4px; }
 .check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .check input { accent-color: var(--accent); margin: 3px 0 0; flex: none; }

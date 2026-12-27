@@ -5,13 +5,16 @@ import { api } from './api';
 import { Cloudflare, type Package, appTransport } from './cloudflare';
 import { type NativePlatform, appFixed, appVersion, ask, failedVersion, installHere, native, replaceApp, shell } from './native';
 
-/** `shell` is what it needs from the Mac and Android apps. `apps` names the newest of these apps, and since when the part around the interface is the same. `signed` is the whole signed note, as it was published. */
-export interface Release { format: number; version: string; sha256: string; size: number; shell?: number; apps?: Partial<Record<NativePlatform, { version: string; since: string }>>; date: string; notes: string[]; signed: string }
+/** What was new in one version. */
+export interface Changes { version: string; date: string; notes: string[] }
+/** `shell` is what it needs from the Mac and Android apps. `apps` names the newest of these apps, and since when the part around the interface is the same. `history` says what was new in the versions before, newest first; releases before 1.7.6 do not have it. `signed` is the whole signed note, as it was published. */
+export interface Release { format: number; version: string; sha256: string; size: number; shell?: number; apps?: Partial<Record<NativePlatform, { version: string; since: string }>>; date: string; notes: string[]; history?: Changes[]; signed: string }
 export interface Opened { pack: Package; file: (path: string) => Promise<Uint8Array>; install: () => Promise<void> }
 /** What a new version is for: the person's server with its web version, this app, or both. `whole` replaces the app itself, not only what it shows. */
 export interface Targets { server: boolean; app: boolean; whole: boolean }
 export interface ThisApp { kind: NativePlatform; version: string; shell: number; failed: string; outer: string; fixed: string }
-export interface Offer extends Targets { version: string; notes: string[]; open: () => Promise<Opened>; replace: () => Promise<void> }
+/** `changes` holds every version the person has missed, newest first. */
+export interface Offer extends Targets { version: string; changes: Changes[]; open: () => Promise<Opened>; replace: () => Promise<void> }
 /** `installed` is empty for servers from before 1.4, which do not say. `appRemark` says why this app cannot have the newest version. */
 export interface Standing { installed: string; offer: Offer | null; problem: string; appRemark: string }
 
@@ -72,6 +75,11 @@ export function compare(release: Pick<Release, 'version' | 'shell' | 'apps'>, in
   if (whole || !newer) return only(whole ? app.fixed : '');
   return only(`Version ${release.version} needs a newer app. Ask the person who gave you Flint for the new file, and install it over this one.`);
 }
+/** What is new since the version someone has now. The release itself always counts, also where only the app around the interface is older. */
+export function missed(release: Pick<Release, 'version' | 'date' | 'notes' | 'history'>, now: string): Changes[] {
+  const { version, date, notes, history = [] } = release;
+  return [{ version, date, notes }, ...history.filter((h) => isNewer(h.version, now) && isNewer(version, h.version))].filter((c) => c.notes.length);
+}
 /** Apps from 1.7 on can replace themselves, see SHELL in shared/release.ts. */
 const REPLACES = 3;
 
@@ -86,10 +94,10 @@ export async function checkForUpdate(): Promise<Standing> {
     const release = await latestRelease();
     const found = compare(release, installed, native ? { kind: native, version: own, shell, failed: failedVersion, outer: appVersion, fixed: appFixed } : null);
     appRemark = found.appRemark;
-    if (found.server || found.app) offer = { ...found, version: release.version, notes: release.notes, open: () => openRelease(release), replace: () => replaceApp(release.signed) };
+    if (found.server || found.app) offer = { ...found, version: release.version, changes: missed(release, found.server && (!found.app || isNewer(own, installed)) ? installed : own), open: () => openRelease(release), replace: () => replaceApp(release.signed) };
   } catch (err) { problem = err instanceof Error ? err.message : 'Updates could not be checked'; }
   // An app from before 1.7 needs one last file. After that, it replaces itself.
   if (native && shell < REPLACES && !appRemark) appRemark = 'This app can update what it shows, but not itself. Install the newest Flint file once. After that, the Update button does everything.';
-  if (native && isNewer(own, offer?.version ?? installed)) offer = { version: own, notes: [], server: true, app: false, whole: false, replace: async () => {}, open: async () => ({ pack: await Cloudflare.pack(), file: appTransport.file, install: async () => {} }) };
+  if (native && isNewer(own, offer?.version ?? installed)) offer = { version: own, changes: [], server: true, app: false, whole: false, replace: async () => {}, open: async () => ({ pack: await Cloudflare.pack(), file: appTransport.file, install: async () => {} }) };
   return { installed, offer, problem, appRemark };
 }

@@ -6,7 +6,7 @@ import { commitAll } from '../../editor/hub';
 import { api, apiBase } from '../../lib/api';
 import { Cloudflare, CloudflareError, type Step, appTransport } from '../../lib/cloudflare';
 import { type Proxy, getProxy, native, setProxy } from '../../lib/native';
-import { type Offer, type Opened, type Standing, checkForUpdate } from '../../lib/release';
+import { type Changes, type Offer, type Opened, type Standing, checkForUpdate } from '../../lib/release';
 import { changeVault, start, useSession } from '../../vault/session';
 import { staysUnlocked } from '../../vault/stay';
 import { getSettings, updateSettings, useVault } from '../../vault/store';
@@ -67,6 +67,17 @@ export function ProxyDialog() {
   );
 }
 
+/** What is new in each version the person has missed. A single one needs no heading, because the dialog already names it. */
+function WhatIsNew({ changes }: { changes: Changes[] }) {
+  const list = (c: Changes) => <ul className="notes-list">{c.notes.map((n) => <li key={n}>{n}</li>)}</ul>;
+  if (changes.length < 2) return changes[0] ? list(changes[0]) : null;
+  return (
+    <div className="missed-versions" role="region" aria-label="What is new" tabIndex={0}>
+      {changes.map((c) => <section key={c.version}><h3>{c.version}</h3>{list(c)}</section>)}
+    </div>
+  );
+}
+
 /** Puts a newer version of the server and the web version into the person's Cloudflare account, and shows it in this app. Notes stay where they are. */
 function UpdateDialog({ offer, onDone }: { offer: Offer; onDone: () => void }) {
   const [saved, setSaved] = useState(getSettings().cloudflareKey);
@@ -121,7 +132,7 @@ function UpdateDialog({ offer, onDone }: { offer: Offer; onDone: () => void }) {
   }
   return (
     <Dialog title={`Update to ${offer.version}`} className="dialog-small">
-      {offer.notes.length > 0 && <ul className="notes-list">{offer.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      <WhatIsNew changes={offer.changes} />
       <p>This updates {what}. Your notes are not touched.</p>
       {saved || serverDone ? (
         <>

@@ -24,7 +24,7 @@ Your account and database IDs are written to `cloudflare-ids.json`, which git ig
 
 ## Update Flint
 
-Open Settings > Connection and press **Update**. Flint also tells you once a day if there is something new. This works in the web version and in the apps. It updates the server and the web version in your Cloudflare account, and in the Mac and Android apps also the app you press it in. Your other devices offer the update when you open them. Your notes are not touched.
+Open Settings > Connection and press **Update**. It first shows what is new, for every version you have missed. Flint also tells you once a day if there is something new. This works in the web version and in the apps. It updates the server and the web version in your Cloudflare account, and in the Mac and Android apps also the app you press it in. Your other devices offer the update when you open them. Your notes are not touched.
 
 You need a Cloudflare key, which Flint helps you make. It can remember the key for next time, encrypted in your vault like your notes.
 

@@ -26,7 +26,7 @@ export function testKey() {
 
 /** The place where releases are published. `dir` comes from buildInterface; the server and the interface in each release report that release's version. */
 export async function startReleases(dir) {
-  const files = new Map(); const asked = []; const state = { redirect: false };
+  const files = new Map(); const past = []; const asked = []; const state = { redirect: false };
   const server = createServer((req, res) => {
     const path = req.url.replace('/teimuri/flint-notes/', ''); asked.push(path);
     const file = files.get(path);
@@ -61,7 +61,9 @@ export async function startReleases(dir) {
         writeFileSync(join(work, 'server/setup.json'), JSON.stringify(setup));
         const name = kind === 'mac' ? 'Flint-mac.zip' : 'Flint.apk';
         if (app) files.set(`web-${v}/${name}`, app(work, v));
-        const { zip, latest } = packRelease(work, { version: v, notes, date: '2026-12-26', shell, apps: app && { [kind]: describeApp(v, files.get(`web-${v}/${name}`)) } }, testKey().privateKey);
+        const history = past.filter((p) => p.version !== v).reverse();
+        past.splice(0, past.length, ...past.filter((p) => p.version !== v), { version: v, date: '2026-12-26', notes });
+        const { zip, latest } = packRelease(work, { version: v, notes, history, date: '2026-12-26', shell, apps: app && { [kind]: describeApp(v, files.get(`web-${v}/${name}`)) } }, testKey().privateKey);
         files.set(`web-${v}/flint-web.zip`, Buffer.from(zip)); files.set('release/latest.json', latest);
       } finally { rmSync(work, { recursive: true, force: true }); }
     },

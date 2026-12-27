@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addServer, version } from '../../scripts/apps.mjs';
 import { KEY, startCloudflare, startReleases } from '../services.mjs';
-import { createVault, newPage, saved, suite, unlock, until } from './harness.mjs';
+import { OUT, createVault, newPage, saved, suite, unlock, until } from './harness.mjs';
 
 export const name = 'Updating from a browser';
 /** The server under test asks these instead of Cloudflare and GitHub. */
@@ -51,12 +51,16 @@ export async function run({ browser, url, outside: { cloud, releases } }) {
     await page.keyboard.press('Escape');
   });
   await test('offers a new version by itself, a little after the vault opens', async () => {
+    releases.publish('9.9.7', ['Notes open faster', 'A calmer sidebar']); releases.publish('9.9.8', ['Tables can be printed']);
     releases.publish('9.9.9', ['Diagrams follow the theme']);
     await page.evaluate(() => localStorage.removeItem('flint.updateCheck'));
     await page.reload(); await unlock(page);
     await page.locator('.toast', { hasText: 'Flint 9.9.9 is ready' }).waitFor({ timeout: 15000 });
     await page.locator('.toast').getByRole('button', { name: 'Update' }).click();
     await dialog.getByText('Diagrams follow the theme').waitFor();
+    // Every version that was missed, newest first, but not the one that is there already.
+    assert.deepEqual(await dialog.locator('.missed-versions section').allInnerTexts().then((all) => all.map((s) => s.split(/\n+/))), [['9.9.9', 'Diagrams follow the theme'], ['9.9.8', 'Tables can be printed'], ['9.9.7', 'Notes open faster', 'A calmer sidebar']]);
+    await page.screenshot({ path: `${OUT}/missed-versions.png` });
   });
   await test('refuses a wrong key, and a key for another account', async () => {
     const enter = async (key) => { await page.getByLabel('Cloudflare key').fill(key); await press('Update now'); };
@@ -82,7 +86,8 @@ export async function run({ browser, url, outside: { cloud, releases } }) {
   await test('remembers the key in the vault, so the next update is one press', async () => {
     releases.publish('9.9.10');
     await connection(); await settings.getByText('Version 9.9.10 is ready').waitFor();
-    await press('Update'); await press('Update now');
+    await press('Update'); await dialog.getByText('Something new').waitFor(); assert.equal(await dialog.locator('.missed-versions section').count(), 4); // the server of this page is still the first one
+    await press('Update now');
     await dialog.getByRole('heading', { name: 'Update finished' }).waitFor({ timeout: 60000 });
     assert.equal((await live()).version, '9.9.10');
     assert.equal(await page.evaluate((k) => JSON.stringify({ ...localStorage, ...sessionStorage }).includes(k), KEY), false);

@@ -68,10 +68,15 @@ try {
   buildInterface(join(dir, 'web'));
   const { unzipSync } = await import('fflate');
   const inside = (zip) => Object.entries(unzipSync(zip)).map(([name, data]) => [name, Buffer.from(data)]);
-  const files = {}; const apps = {};
+  const files = {}; const apps = {}; const history = [];
   if (before) {
     git(['fetch', '--quiet', 'origin', 'release']);
-    Object.assign(apps, JSON.parse(JSON.parse(git(['show', `${before}:latest.json`])).release).apps);
+    // Every release so far, newest first. The new one repeats what was new in them, for people who skipped some.
+    for (const commit of git(['rev-list', before]).split('\n')) {
+      const { version, date, notes, apps: then } = JSON.parse(JSON.parse(git(['show', `${commit}:latest.json`])).release);
+      if (!history.length) Object.assign(apps, then);
+      if (!history.some((h) => h.version === version)) history.push({ version, date, notes });
+    }
   }
   for (const [kind, name, file] of [['mac', 'Mac', 'Flint-mac.zip'], ['android', 'Android', 'Flint.apk']]) {
     if (!existsSync(join('scripts', `app-${kind}.mjs`))) continue;
@@ -83,11 +88,11 @@ try {
     apps[kind] = describeApp(version, files[file], source, since);
     console.log(`  ${name} app, ${(files[file].length / 1e6).toFixed(1)} MB. ${since === version ? 'It replaces the ones people have.' : `Apps since ${since} only need the new interface.`}`);
   }
-  const { zip, latest } = packRelease(join(dir, 'web'), { version, notes, date: new Date().toISOString().slice(0, 10), apps }, privateKey);
+  const { zip, latest } = packRelease(join(dir, 'web'), { version, notes, date: new Date().toISOString().slice(0, 10), apps, history }, privateKey);
   checkFiles('the package', inside(zip));
   Object.assign(files, { 'flint-web.zip': zip, 'latest.json': latest });
   for (const [name, data] of Object.entries(files)) writeFileSync(join(dir, name), data);
-  console.log(`  ${(zip.length / 1e6).toFixed(1)} MB, signed`);
+  console.log(`  ${(zip.length / 1e6).toFixed(1)} MB, signed. It also says what was new in ${history.length} versions before.`);
 
   step('3. Code');
   git(['add', '--all']);
