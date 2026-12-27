@@ -1,6 +1,6 @@
 {
   "name": "flint-notes",
-  "version": "1.7.5",
+  "version": "1.7.6",
   "private": true,
   "type": "module",
   "description": "Personal end-to-end encrypted Markdown notes on Cloudflare's free tier",
