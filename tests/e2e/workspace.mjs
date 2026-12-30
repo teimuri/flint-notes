@@ -209,7 +209,8 @@ export async function run({ browser, url }) {
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
     await page.getByRole('button', { name: 'Storage' }).click();
     await page.getByRole('meter', { name: 'Main database' }).waitFor();
-    assert.equal(await page.getByRole('meter', { name: /^Storage \d/ }).count(), 9);
+    assert.equal(await page.getByRole('meter', { name: /^Storage \d/ }).count(), process.env.FLINT_TEST_R2 ? 0 : 9);
+    assert.equal(await page.getByRole('meter', { name: 'R2 (in use now)' }).count(), process.env.FLINT_TEST_R2 ? 1 : 0);
     await page.screenshot({ path: `${OUT}/storage-light.png` });
     await page.keyboard.press('Escape');
     await openNote(page, 'Planets');

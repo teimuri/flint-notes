@@ -9,6 +9,7 @@ const alias = {
 export default defineConfig({
   test: {
     projects: [
+      { resolve: { alias }, test: { name: 'obsidian', include: ['tests/obsidian/**/*.test.ts'], environment: 'node', testTimeout: 60_000, hookTimeout: 60_000 } },
       { resolve: { alias }, test: { name: 'unit', include: ['tests/unit/**/*.test.ts'], environment: 'node', testTimeout: 20_000 } },
       {
         resolve: { alias },

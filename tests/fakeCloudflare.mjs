@@ -36,6 +36,8 @@ export class FakeCloudflare {
   accounts = [{ id: 'a'.repeat(32), name: "Friend's Account" }];
   subdomain = null; taken = new Set(['taken']); databases = []; script = null; schedules = null; onAddress = false;
   stored = new Map(); sessions = new Map(); log = []; limit = 10; emailConfirmed = true; permissions = ['d1', 'workers']; n = 0;
+  /** Names of the buckets in R2. Nothing while R2 is not switched on. */
+  r2 = null;
   /** Called with the finished server, so a test can really run it. */
   onStart = null;
   /** Once the server runs, questions about its data go to its own databases. */
@@ -61,6 +63,12 @@ export class FakeCloudflare {
     if (!inAccount || !this.accounts.some((a) => a.id === inAccount[1])) return no(403, 9109, 'Unauthorized to access requested resource');
     const at = inAccount[2];
 
+    if (at === 'r2/buckets' && method === 'POST') {
+      const { name } = json();
+      if (!this.r2) return no(403, 10042, 'Please enable R2 through the Cloudflare Dashboard.');
+      if (this.r2.includes(name)) return no(409, 10004, 'The bucket you tried to create already exists, and you own it.');
+      this.r2.push(name); return yes({ name });
+    }
     if (at.startsWith('d1/')) {
       if (!this.permissions.includes('d1')) return no(403, 10000, 'Authentication error');
       if (at === 'd1/database' && method === 'GET') {
@@ -146,8 +154,10 @@ export class FakeCloudflare {
     for (const b of m.bindings) {
       if (b.type === 'd1' && !this.databases.some((d) => d.uuid === b.id)) return no(400, 10181, `D1 binding '${b.name}' references a database which was not found`);
       if (b.type === 'durable_object_namespace' && !classes.has(b.class_name)) return no(400, 10061, `Class ${b.class_name} does not exist`);
-      if (!['d1', 'durable_object_namespace', 'assets', 'plain_text', 'secret_text'].includes(b.type)) return no(400, 10021, `Unknown binding type ${b.type}`);
+      if (!['d1', 'durable_object_namespace', 'assets', 'plain_text', 'secret_text', 'r2_bucket'].includes(b.type)) return no(400, 10021, `Unknown binding type ${b.type}`);
     }
+    // Bindings of these types are carried over from the version before.
+    m.bindings.push(...(this.script?.metadata?.bindings ?? []).filter((b) => b.type === 'r2_bucket' && m.keep_bindings?.includes(b.type) && !m.bindings.some((n) => n.name === b.name)));
     const secrets = { ...(m.keep_bindings?.includes('secret_text') ? this.script?.secrets : {}), ...Object.fromEntries(m.bindings.filter((b) => b.type === 'secret_text').map((b) => [b.name, b.text])) };
     this.script = { metadata: m, code: main.body.toString('utf8'), tag: m.migrations?.new_tag ?? tag, classes, secrets, files: session.manifest, uploads: (this.script?.uploads ?? 0) + 1 };
     return yes({ id: 'flint-notes', startup_time_ms: 5 });

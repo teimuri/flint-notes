@@ -1,7 +1,7 @@
 /**
  * Publishes a new version of the server, the web version and what the apps show. Every copy of Flint then offers it under Settings > Connection.
  *   npm run release -- 1.5.1 "What is new" "Something else that is new"
- * The Mac and Android apps come along if their code is on this computer. Otherwise the release names the ones from before.
+ * The Mac and Android apps are no longer developed, so a release names the last ones there are.
  * The code goes to the main branch. The finished package goes to a tag, web-1.5.1, and the signed note about it to the release branch.
  */
 import { spawnSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildInterface, describeApp, packRelease, releaseSettings, sourceOf, version as current } from './apps.mjs';
+import { buildInterface, packRelease, releaseSettings, version as current } from './apps.mjs';
 import { bold, readIds, step, stop } from './cloudflare.mjs';
 
 const KEY = 'release-key.pem';
@@ -78,16 +78,7 @@ try {
       if (!history.some((h) => h.version === version)) history.push({ version, date, notes });
     }
   }
-  for (const [kind, name, file] of [['mac', 'Mac', 'Flint-mac.zip'], ['android', 'Android', 'Flint.apk']]) {
-    if (!existsSync(join('scripts', `app-${kind}.mjs`))) continue;
-    const { sources, forRelease } = await import(`./app-${kind}.mjs`);
-    const source = sourceOf(sources);
-    const since = apps[kind]?.source === source ? apps[kind].since : version;
-    files[file] = forRelease(join(dir, 'web'));
-    checkFiles(`the ${name} app`, inside(files[file]));
-    apps[kind] = describeApp(version, files[file], source, since);
-    console.log(`  ${name} app, ${(files[file].length / 1e6).toFixed(1)} MB. ${since === version ? 'It replaces the ones people have.' : `Apps since ${since} only need the new interface.`}`);
-  }
+  // The Mac and Android apps are no longer developed. The note keeps naming the last ones, so older apps can still fetch them.
   const { zip, latest } = packRelease(join(dir, 'web'), { version, notes, date: new Date().toISOString().slice(0, 10), apps, history }, privateKey);
   checkFiles('the package', inside(zip));
   Object.assign(files, { 'flint-web.zip': zip, 'latest.json': latest });

@@ -84,6 +84,9 @@ function UpdateDialog({ offer, onDone }: { offer: Offer; onDone: () => void }) {
   const [keep, setKeep] = useState(true);
   const [step, setStep] = useState<{ step: Step; done: number; total: number } | null>(null);
   const [finished, setFinished] = useState(false);
+  /** A server with R2 needs a key that may use it. */
+  const [r2, setR2] = useState(false);
+  useEffect(() => { void api.storage().then((s) => setR2(!!s.bucket), () => {}); }, []);
   const { busy, error, submit, done } = useSubmit();
   /** Done once, even if installing in this app fails and is tried again. */
   const [serverDone, setServerDone] = useState(!offer.server);
@@ -143,7 +146,7 @@ function UpdateDialog({ offer, onDone }: { offer: Offer; onDone: () => void }) {
           </div>
         </>
       ) : (
-        <KeySteps returning busy={busy} error={error} action="Update now" onKey={update}>
+        <KeySteps returning r2={r2} busy={busy} error={error} action="Update now" onKey={update}>
           <label className="check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /><span>Remember this key, so the next update is one click. It is encrypted in your vault, like your notes.</span></label>
         </KeySteps>
       )}

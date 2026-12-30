@@ -45,9 +45,11 @@ export const appTransport: Transport = {
 };
 
 /** Opens Cloudflare's page for making a key, with the right permissions already chosen. */
-export const KEY_PAGE = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify([
-  { key: 'workers_scripts', type: 'edit' }, { key: 'd1', type: 'edit' }, { key: 'account_settings', type: 'read' },
+export const keyPage = (r2: boolean): string => `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify([
+  { key: 'workers_scripts', type: 'edit' }, { key: 'd1', type: 'edit' }, { key: 'account_settings', type: 'read' }, ...(r2 ? [{ key: 'workers_r2', type: 'edit' }] : []),
 ]))}&accountId=${encodeURIComponent('*')}&zoneId=all&name=Flint`;
+/** Where R2 is switched on. Only the owner of the account can do that, because it asks for a payment card. */
+export const R2_PAGE = 'https://dash.cloudflare.com/?to=/:account/r2/overview';
 export const SIGN_UP_PAGE = 'https://dash.cloudflare.com/sign-up';
 export const KEYS_PAGE = 'https://dash.cloudflare.com/profile/api-tokens';
 
@@ -58,6 +60,7 @@ const MISSING_PERMISSION = 'This key is missing a permission. Open the key page 
 const UNKNOWN_KEY = "Cloudflare doesn't recognise this key. Copy it again from the page where you made it.";
 function explain(status: number, code: number, message: string): string {
   if (status === 0) return "Can't reach Cloudflare. Check your connection and try again.";
+  if (code === 10042) return "R2 isn't switched on in this Cloudflare account yet. Switch it on in Cloudflare's dashboard and continue, or go back and turn off \"Store files in R2\".";
   if (code === 7406) return 'This Cloudflare account has no room for more databases. The free plan allows 10 and Flint uses all 10.';
   if (/verif\w+ (your )?e-?mail|e-?mail .*verif/i.test(message)) return 'Cloudflare needs you to confirm your email first. Open the message they sent you, press the link, then try again.';
   // Cloudflare uses 9109 both for a key it does not know and for one that may not do this. Only the words differ.
@@ -67,6 +70,8 @@ function explain(status: number, code: number, message: string): string {
   return `Cloudflare said: ${message || `error ${status}`}`;
 }
 
+/** The R2 bucket for attachments, and what the server calls it. The same as in scripts/cloudflare.mjs. */
+const BUCKET = { name: 'flint-files', binding: 'FILES' };
 const HOST = 'workers.dev';
 export const vaultHost = (name: string, subdomain: string): string => `${name}.${subdomain}.${HOST}`;
 export const validSubdomain = (name: string): boolean => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
@@ -172,12 +177,15 @@ export class Cloudflare {
 
   /**
    * Creates the server, finishes a half-done one, or updates one that is in use.
+   * `r2` decides where new attachments go. Leave it out to keep what the server uses now. Files that are already stored stay within reach either way.
    * Returns its address, and the one-time code that lets this app and nobody else create the vault (nothing if there already is a vault).
    */
-  async build(account: string, wanted: string, report: (step: Step, done: number, total: number) => void): Promise<{ url: string; code: string | null; freshAddress: boolean }> {
+  async build(account: string, wanted: string, report: (step: Step, done: number, total: number) => void, r2?: boolean): Promise<{ url: string; code: string | null; freshAddress: boolean }> {
     const { pack } = this;
-    // First, because Cloudflare needs several minutes to prepare a new address and can do so while the rest runs.
     report('address', 0, 1);
+    // Before everything else, so that nothing has been made yet if R2 turns out to be switched off.
+    if (r2) await this.orNone(this.call('POST', `/accounts/${account}/r2/buckets`, { name: BUCKET.name }), 10004);
+    // Then the address, because Cloudflare needs several minutes to prepare a new one and can do so while the rest runs.
     let subdomain = (await this.subdomain(account))?.subdomain;
     const freshAddress = !subdomain;
     if (!subdomain) {
@@ -219,11 +227,18 @@ export class Cloudflare {
       report('tables', ++ready, pack.databases.length);
     });
 
+    if (r2 !== undefined) await this.query(account, ids.get(pack.databases[0]!.name)!, `UPDATE bucket SET enabled = ${r2 ? 1 : 0}`);
+
+    // Flint before 1.8 does not know R2, so an update from there disconnects it. This connects it again if files are in it.
+    const main = ids.get(pack.databases[0]!.name)!;
+    const inR2 = async () => !!(await this.query<{ files: number }>(account, main, 'SELECT files FROM bucket'))[0]?.results[0]?.files;
+    const connect = r2 || (r2 === undefined && pack.databases[0]!.tables.some((t) => /CREATE TABLE bucket\b/.test(t.sql)) && await inR2());
+
     const files = await this.uploadFiles(account, (done, total) => report('app', done, total));
     report('start', 0, 1);
     const vault = await this.vaultIn(account, [{ name: pack.databases[0]!.name, uuid: ids.get(pack.databases[0]!.name)! }]);
     const code = vault ? null : [...crypto.getRandomValues(new Uint8Array(24))].map((n) => n.toString(16).padStart(2, '0')).join('');
-    await this.uploadProgram(account, ids, files, code);
+    await this.uploadProgram(account, ids, files, code, connect);
     await this.call('POST', `/accounts/${account}/workers/scripts/${pack.name}/subdomain`, { enabled: true, previews_enabled: false });
     await this.call('PUT', `/accounts/${account}/workers/scripts/${pack.name}/schedules`, pack.crons.map((cron) => ({ cron })));
     report('start', 1, 1);
@@ -254,9 +269,10 @@ export class Cloudflare {
     return receipt;
   }
 
-  private async uploadProgram(account: string, ids: Map<string, string>, files: string, code: string | null): Promise<void> {
+  private async uploadProgram(account: string, ids: Map<string, string>, files: string, code: string | null, r2: boolean): Promise<void> {
     const { pack } = this;
-    const at = (await this.program(account))?.migration_tag;
+    const before = await this.program(account);
+    const at = before?.migration_tag;
     const next = pack.classMigrations.slice(at ? pack.classMigrations.findIndex((m) => m.tag === at) + 1 : 0);
     const metadata = {
       main_module: 'index.js',
@@ -267,9 +283,11 @@ export class Cloudflare {
         ...pack.databases.map((d) => ({ type: 'd1', name: d.binding, id: ids.get(d.name)! })),
         ...pack.classes.map((c) => ({ type: 'durable_object_namespace', name: c.binding, class_name: c.className })),
         ...Object.entries(pack.vars).map(([name, text]) => ({ type: 'plain_text', name, text })),
+        ...(r2 ? [{ type: 'r2_bucket', name: BUCKET.binding, bucket_name: BUCKET.name }] : []),
         ...(code ? [{ type: 'secret_text', name: 'SETUP_TOKEN', text: code }] : []),
       ],
-      ...(code ? {} : { keep_bindings: ['secret_text', 'secret_key'] }),
+      // The files in R2 must stay within reach after an update.
+      ...(before || !code ? { keep_bindings: [...(code ? [] : ['secret_text', 'secret_key']), ...(r2 ? [] : ['r2_bucket'])] } : {}),
       ...(next.length ? { migrations: { ...(at ? { old_tag: at } : {}), new_tag: next.at(-1)!.tag, steps: next.map(({ tag: _tag, ...step }) => step) } } : {}),
       assets: { jwt: files, config: pack.assets },
       observability: { enabled: false },
@@ -282,7 +300,7 @@ export class Cloudflare {
     catch (err) {
       // It did arrive and only the answer was lost, so its storage steps must not run twice. Send it again without them.
       if (!next.length || (await this.program(account))?.migration_tag !== next.at(-1)!.tag) throw err;
-      await this.uploadProgram(account, ids, files, code);
+      await this.uploadProgram(account, ids, files, code, r2);
     }
   }
 }

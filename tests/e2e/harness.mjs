@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { configWithR2 } from '../r2.mjs';
 
 const WRANGLER = 'node_modules/wrangler/bin/wrangler.js';
 export const PASSWORD = 'test vault password 42';
@@ -18,8 +19,8 @@ export async function prepareTemplate() {
   const dir = mkdtempSync(join(tmpdir(), 'flint-e2e-template-'));
   // The main database plus the first storage database are enough: the storage manager fills them in order.
   // One at a time, because two processes cannot open the same folder.
-  for (const [name, file] of [['flint-main', 'main'], ['flint-files-1', 'storage']]) {
-    const child = spawn('node', [WRANGLER, 'd1', 'execute', name, '--local', '--persist-to', dir, '--file', `migrations/${file}/0001_init.sql`, '--yes'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const [name, file] of [['flint-main', 'main/0001_init'], ['flint-main', 'main/0002_bucket'], ['flint-files-1', 'storage/0001_init']]) {
+    const child = spawn('node', [WRANGLER, 'd1', 'execute', name, '--local', '--persist-to', dir, '--file', `migrations/${file}.sql`, '--yes'], { stdio: ['ignore', 'pipe', 'pipe'] });
     let log = '';
     child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
     const code = await new Promise((resolve) => child.on('exit', resolve));
@@ -37,7 +38,7 @@ export async function startServer(template, vars = {}) {
   if (!template) rmSync(own, { recursive: true, force: true });
   const port = await freePort();
   const inspector = await freePort();
-  const child = spawn('node', [WRANGLER, 'dev', '--port', String(port), '--inspector-port', String(inspector), '--ip', '127.0.0.1', '--persist-to', dir, '--show-interactive-dev-session=false', ...Object.entries({ SETUP_TOKEN: 'e2e-setup', ...NOWHERE, ...vars }).flatMap(([k, v]) => ['--var', `${k}:${v}`])], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('node', [WRANGLER, 'dev', ...(process.env.FLINT_TEST_R2 ? ['--config', configWithR2()] : []), '--port', String(port), '--inspector-port', String(inspector), '--ip', '127.0.0.1', '--persist-to', dir, '--show-interactive-dev-session=false', ...Object.entries({ SETUP_TOKEN: 'e2e-setup', ...NOWHERE, ...vars }).flatMap(([k, v]) => ['--var', `${k}:${v}`])], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const url = `http://localhost:${port}`;

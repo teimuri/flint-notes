@@ -5,7 +5,7 @@ import { cache } from '../lib/idb';
 import { useServer } from '../lib/native';
 import { moveIn } from '../vault/session';
 import { Card, useSubmit } from './gateParts';
-import { BuildProgress, KeySteps } from './setupSteps';
+import { BuildProgress, KeySteps, R2Switch } from './setupSteps';
 
 const NAME = 'flint-notes';
 
@@ -39,13 +39,14 @@ export function Welcome({ returning }: { returning: boolean }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [name, setName] = useState(suggestSubdomain);
+  const [r2, setR2] = useState(false);
   const [progress, setProgress] = useState<{ step: Step; done: number; total: number }>({ step: 'address', done: 0, total: 1 });
   const { busy, error, submit, done, clear } = useSubmit();
 
   const build = (cf: Cloudflare, a: Account, wanted: string) => {
     setScreen('build');
     submit(async () => {
-      try { await moveIn(await cf.build(a.id, wanted, (step, n, total) => setProgress({ step, done: n, total }))); }
+      try { await moveIn(await cf.build(a.id, wanted, (step, n, total) => setProgress({ step, done: n, total }), r2)); }
       catch (err) { if (err instanceof AddressTaken) setScreen('name'); throw err; }
     });
   };
@@ -79,7 +80,7 @@ export function Welcome({ returning }: { returning: boolean }) {
     case 'address': return <VaultAddress returning={returning} onBack={() => setScreen(returning ? 'key' : 'start')} backLabel={returning ? 'Create a new vault instead' : 'Back'} />;
     case 'key': return (
       <Card title="Connect Cloudflare">
-        <KeySteps busy={busy} error={error} action="Continue" onKey={useKey} />
+        <KeySteps busy={busy} error={error} action="Continue" onKey={useKey} r2={r2} before={<R2Switch on={r2} onChange={setR2} />} />
         <button className="text-button" disabled={busy} onClick={() => setScreen(returning ? 'address' : 'start')}>Back</button>
       </Card>
     );
@@ -126,7 +127,7 @@ export function Welcome({ returning }: { returning: boolean }) {
         <BuildProgress {...progress} />
         {error && <><p className="form-error" role="alert">{error}</p>
           <button className="button is-primary is-wide" onClick={() => build(cloudflare!, account!, found?.subdomain ?? name)}>Continue where it stopped</button>
-          <button className="text-button" onClick={() => setScreen('key')}>Use another key</button></>}
+          <button className="text-button" onClick={() => setScreen('key')}>Change the key or the storage</button></>}
       </Card>
     );
   }

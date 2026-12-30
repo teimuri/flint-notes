@@ -87,6 +87,7 @@ export async function startCloudflare() {
       host: '127.0.0.1', port: sitePort, workers: [{ name: 'flint-notes', modules: [{ type: 'ESModule', path: 'index.js', contents: code }],
       compatibilityDate: m.compatibility_date, compatibilityFlags: m.compatibility_flags,
       d1Databases: Object.fromEntries(of('d1').map((b) => [b.name, b.id])),
+      r2Buckets: Object.fromEntries(of('r2_bucket').map((b) => [b.name, b.bucket_name])),
       durableObjects: Object.fromEntries(of('durable_object_namespace').map((b) => [b.name, { className: b.class_name, useSQLite: true }])),
       bindings: { ...Object.fromEntries(of('plain_text').map((b) => [b.name, b.text])), ...secrets },
       assets: { directory: web, binding: of('assets')[0].name, run_worker_first: m.assets.config.run_worker_first, assetConfig: { not_found_handling: m.assets.config.not_found_handling }, routerConfig: { has_user_worker: true } },

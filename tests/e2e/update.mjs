@@ -22,7 +22,8 @@ async function fillAccount({ fake }, vaultId) {
   for (const [db, folder] of [['flint-main', 'main'], ...Array.from({ length: 9 }, (_, i) => [`flint-files-${i + 1}`, 'storage'])]) {
     const d = fake.addDatabase(db);
     await run(d, 'CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);');
-    for (const f of readdirSync(`migrations/${folder}`).sort()) await run(d, `${readFileSync(`migrations/${folder}/${f}`, 'utf8')}\nINSERT INTO d1_migrations (name) VALUES ('${f}');`);
+    // As it was before R2, so the update has to add the newer tables.
+    for (const f of readdirSync(`migrations/${folder}`).filter((n) => n.startsWith('0001'))) await run(d, `${readFileSync(`migrations/${folder}/${f}`, 'utf8')}\nINSERT INTO d1_migrations (name) VALUES ('${f}');`);
   }
   await run(fake.db('flint-main'), `INSERT INTO vault VALUES (1,'${vaultId}','{}','a','w','r','rw',1,1);`);
 }

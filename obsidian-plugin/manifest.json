@@ -1,0 +1,9 @@
+{
+  "id": "flint-sync",
+  "name": "Flint Sync",
+  "version": "0.2.0",
+  "minAppVersion": "1.5.0",
+  "description": "Keeps this vault the same on all your devices and on your own Flint website. End-to-end encrypted.",
+  "author": "Flint",
+  "isDesktopOnly": false
+}

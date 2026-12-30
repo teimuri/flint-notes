@@ -1,6 +1,7 @@
 import type {
-  BlobTicket, ChangesResponse, ItemOp, ItemResult, PasswordRequest, RecoveryKeyRequest, SessionResponse, SetupRequest, StatusResponse, StorageResponse,
+  BlobRequest, BlobTicket, ChangesResponse, ItemOp, ItemResult, PasswordRequest, RecoveryKeyRequest, SessionResponse, SetupRequest, StatusResponse, StorageResponse,
 } from '@shared/api';
+import { CHUNK_BYTES, piecesOf } from '@shared/limits';
 
 import type { HttpReply, HttpRequest } from './cloudflare';
 import { serverAddress } from './native';
@@ -94,7 +95,10 @@ export const api = {
   changes: (since: number) => get<ChangesResponse>(`items?since=${since}`),
   save: async (ops: ItemOp[]) => (await post<{ results: ItemResult[] }>('items', { ops, from: device })).results,
   purge: async (ids: string[]) => (await post<{ purged: string[] }>('items/purge', { ids, from: device })).purged,
-  createBlob: (size: number, chunks: number) => post<BlobTicket>('blobs', { size, chunks }),
+  createBlob: (plain: number) => {
+    const { sealed, chunks } = piecesOf(plain, CHUNK_BYTES);
+    return post<BlobTicket>('blobs', { size: sealed, chunks, plain } satisfies BlobRequest);
+  },
   putChunk: async (blob: number, index: number, data: Uint8Array) => { await call('PUT', `blobs/${blob}/${index}`, { body: data }); },
   completeBlob: (blob: number) => post<{ ok: true }>(`blobs/${blob}/complete`),
   getChunk: async (blob: number, index: number, signal?: AbortSignal) =>

@@ -78,12 +78,24 @@ export type ItemResult =
   | { id: string; ok: true; rev: number }
   | { id: string; ok: false; current: ItemRow | null };
 
+/** `size` and `chunks` describe the file in CHUNK_BYTES pieces, for servers from before R2. `plain` is its size before encryption and lets the server choose the pieces. */
+export interface BlobRequest {
+  size: number;
+  chunks: number;
+  plain?: number;
+}
+
 export interface BlobTicket {
   blob: number;
+  /** 0 is R2, 1 to 9 are the storage databases. */
   shard: number;
+  /** How large the pieces must be. Missing on servers from before R2: then it is CHUNK_BYTES. */
+  pieceBytes?: number;
 }
 
 export interface StorageResponse {
   main: { bytes: number };
   shards: { n: number; bytes: number; reserved: number; files: number }[];
+  /** Only on servers with R2. */
+  bucket?: { bytes: number; files: number; enabled: boolean };
 }

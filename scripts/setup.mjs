@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
-import { DATABASES, account, bold, build, dim, interactive, migrate, parseJson, publish, quiet, step, stop, writeIds } from './cloudflare.mjs';
+import { DATABASES, account, bold, build, connectBucket, dim, interactive, migrate, parseJson, publish, quiet, step, stop, useBucket, writeIds } from './cloudflare.mjs';
 
 if (Number(process.versions.node.split('.')[0]) < 22) stop('Node.js 22 or newer is needed.');
 if (!existsSync('node_modules/wrangler')) stop('Run "npm install" first.');
@@ -54,8 +54,18 @@ for (const name of DATABASES) {
 }
 writeIds(ids, chosen.id);
 
+// Off unless it is asked for, because R2 needs a payment card. `npm run storage on` and `npm run storage off` change it later.
+let r2 = null;
+if (process.stdin.isTTY) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  r2 = /^y/i.test(await rl.question('\nStore files in R2? It is faster and has room for 9.5 GB, but R2 must be switched on in your Cloudflare account, which asks for a payment card. [y/N] '));
+  rl.close();
+  if (r2) await connectBucket();
+}
+
 step('3. Tables');
 await migrate();
+if (r2 !== null) await useBucket(r2);
 
 step('4. App');
 build();

@@ -207,7 +207,7 @@ export async function run({ browser, url }) {
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+p').then(async () => { await page.getByPlaceholder('Type a command').fill('Attach a file'); await page.keyboard.press('Enter'); })]);
     const before = requests.length;
     // Random padding after the end marker makes it large, so it needs more than one piece.
-    const padding = Buffer.from(Array.from({ length: 2_000_000 }, () => 33 + Math.floor(Math.random() * 90)));
+    const padding = Buffer.from(Array.from({ length: process.env.FLINT_TEST_R2 ? 5_000_000 : 2_000_000 }, () => 33 + Math.floor(Math.random() * 90)));
     await chooser.setFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from(PDF.replace('%%EOF', '')), Buffer.from('%'), padding, Buffer.from('\n%%EOF')]) });
     await page.locator('.cm-content .embed-pdf .pdf-page canvas').first().waitFor();
     assert.match(await page.locator('.embed-pdf .embed-info').innerText(), /2/);

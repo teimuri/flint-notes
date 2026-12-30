@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { AddressTaken, Cloudflare, KEY_PAGE, type Package, type Transport, readAddress, suggestSubdomain, validSubdomain } from '../../src/lib/cloudflare';
+import { AddressTaken, Cloudflare, type Package, type Transport, keyPage, readAddress, suggestSubdomain, validSubdomain } from '../../src/lib/cloudflare';
 import { describeServer } from '../../scripts/apps.mjs';
 import { FakeCloudflare, KEY } from '../fakeCloudflare.mjs';
 
@@ -31,7 +31,7 @@ const ACCOUNT = 'a'.repeat(32);
 const tables = (fake: FakeCloudflare, name: string) => fake.db(name)!.sql.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
 const complete = (fake: FakeCloudflare) => {
   expect(fake.databases.map((d) => d.name).sort()).toEqual(['flint-files-1', 'flint-files-2', 'flint-files-3', 'flint-files-4', 'flint-files-5', 'flint-files-6', 'flint-files-7', 'flint-files-8', 'flint-files-9', 'flint-main']);
-  expect(tables(fake, 'flint-main')).toEqual(['blobs', 'd1_migrations', 'items', 'login_guard', 'sessions', 'shards', 'vault']);
+  expect(tables(fake, 'flint-main')).toEqual(['blobs', 'bucket', 'd1_migrations', 'items', 'login_guard', 'sessions', 'shards', 'vault']);
   for (let i = 1; i <= 9; i++) expect(tables(fake, `flint-files-${i}`)).toEqual(['chunks', 'd1_migrations']);
   expect(fake.onAddress).toBe(true);
   expect(fake.schedules).toEqual([{ cron: '17 3 * * *' }]);
@@ -58,6 +58,57 @@ describe('building a server in a Cloudflare account', () => {
     expect(steps[0]).toBe('address 0/1');
     expect(steps).toContain('databases 10/10');
     expect(steps.at(-1)).toBe('start 1/1');
+  });
+
+  it('R2 is used only if it is chosen, and can be turned off later without losing its files', async () => {
+    const fake = new FakeCloudflare();
+    const buckets = () => fake.script!.metadata.bindings.filter((b: { type: string }) => b.type === 'r2_bucket');
+    const enabled = () => fake.db('flint-main')!.sql.prepare('SELECT enabled FROM bucket').get()!.enabled;
+    await expect(open(fake).cloudflare.build(ACCOUNT, 'sara', () => {}, true)).rejects.toThrow(/R2 isn't switched on/);
+    expect(fake.databases).toHaveLength(0);
+    expect(fake.subdomain).toBeNull();
+    await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {}, false);
+    expect(buckets()).toEqual([]);
+    fake.r2 = [];
+    for (let i = 0; i < 2; i++) {
+      await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {}, true);
+      expect(fake.r2).toEqual(['flint-files']);
+      expect(buckets()).toEqual([{ type: 'r2_bucket', name: 'FILES', bucket_name: 'flint-files' }]);
+      expect(enabled()).toBe(1);
+    }
+    await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {}, false);
+    expect(buckets()).toHaveLength(1);
+    expect(enabled()).toBe(0);
+    addVault(fake);
+    await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {});
+    expect(buckets()).toHaveLength(1);
+    expect(enabled()).toBe(0);
+  });
+
+  it('an update leaves R2 connected', async () => {
+    const fake = new FakeCloudflare();
+    await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {});
+    expect(fake.script!.metadata.keep_bindings).toBeUndefined();
+    addVault(fake);
+    const r2 = { type: 'r2_bucket', name: 'FILES', bucket_name: 'flint-files' };
+    fake.script!.metadata.bindings.push(r2);
+    await open(fake).cloudflare.build(ACCOUNT, 'ignored', () => {});
+    expect(fake.script!.uploads).toBe(2);
+    expect(fake.script!.metadata.bindings.filter((b: { type: string }) => b.type === 'r2_bucket')).toEqual([r2]);
+  });
+
+  it('an update connects R2 again if files are in it, after an older Flint disconnected it', async () => {
+    const fake = new FakeCloudflare(); fake.r2 = [];
+    const buckets = () => fake.script!.metadata.bindings.filter((b: { type: string }) => b.type === 'r2_bucket').length;
+    await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {}, true);
+    addVault(fake);
+    const disconnect = () => { fake.script!.metadata.bindings = fake.script!.metadata.bindings.filter((b: { type: string }) => b.type !== 'r2_bucket'); };
+    disconnect();
+    await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {});
+    expect(buckets()).toBe(0);
+    fake.db('flint-main')!.sql.exec('UPDATE bucket SET files = 1');
+    await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {});
+    expect(buckets()).toBe(1);
   });
 
   it('updates a server in use without touching the vault, its code or its storage', async () => {
@@ -128,8 +179,9 @@ describe('what people type and paste', () => {
     for (const t of ['', 'short', 'curl -X GET "https://api.cloudflare.com" -H "x"']) expect(Cloudflare.cleanKey(t)).toBeNull();
   });
   it('suggests valid names', () => { for (let i = 0; i < 50; i++) expect(validSubdomain(suggestSubdomain())).toBe(true); });
-  it('asks Cloudflare for exactly three permissions', () => {
-    const q = new URL(KEY_PAGE).searchParams;
+  it('asks Cloudflare for exactly three permissions, and for R2 only if it is used', () => {
+    expect(JSON.parse(new URL(keyPage(true)).searchParams.get('permissionGroupKeys')!).at(-1)).toEqual({ key: 'workers_r2', type: 'edit' });
+    const q = new URL(keyPage(false)).searchParams;
     expect(JSON.parse(q.get('permissionGroupKeys')!)).toEqual([{ key: 'workers_scripts', type: 'edit' }, { key: 'd1', type: 'edit' }, { key: 'account_settings', type: 'read' }]);
     expect(q.get('accountId')).toBe('*');
   });

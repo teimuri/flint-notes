@@ -1,7 +1,7 @@
 import { Cloud, Download, Globe, HardDrive, Info, Keyboard, Lock, Paintbrush, PenLine, Upload } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { StorageResponse } from '@shared/api';
-import { D1_DAILY_READS, D1_DAILY_WRITES, D1_DB_LIMIT_BYTES, SHARD_SOFT_CAP_BYTES } from '@shared/limits';
+import { D1_DAILY_READS, D1_DAILY_WRITES, D1_DB_LIMIT_BYTES, R2_CAP_BYTES, SHARD_SOFT_CAP_BYTES } from '@shared/limits';
 import { api, usageToday } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/dates';
 import { DAMAGED, isDamaged } from '../../templates/templater';
@@ -201,19 +201,23 @@ function StorageSection() {
   const usage = usageToday();
   const unused = unusedAttachments(index);
   const total = report ? report.main.bytes + report.shards.reduce((n, s) => n + s.bytes, 0) : 0;
-  const filling = report?.shards.find((s) => s.reserved < SHARD_SOFT_CAP_BYTES);
+  const bucket = report?.bucket;
+  const filling = bucket?.enabled ? undefined : report?.shards.find((s) => s.reserved < SHARD_SOFT_CAP_BYTES);
+  // With R2, only databases that still hold older files are of interest.
+  const shards = report?.shards.filter((s) => !bucket?.enabled || s.files > 0) ?? [];
   return (
     <>
       {error && <p className="form-error">{error}</p>}
       {!report && !error && <p className="muted">Measuring…</p>}
       {report && (
         <>
-          <Meter label="Total" value={total} max={10 * D1_DB_LIMIT_BYTES} detail={`${formatBytes(total)} of 5 GB`} />
+          <Meter label={report.bucket ? 'All databases' : 'Total'} value={total} max={10 * D1_DB_LIMIT_BYTES} detail={`${formatBytes(total)} of 5 GB`} />
           <h3>Notes and vault data</h3>
           <Meter label="Main database" value={report.main.bytes} max={D1_DB_LIMIT_BYTES} detail={`${formatBytes(report.main.bytes)} of 500 MB`} />
           <h3>Images and PDFs</h3>
-          {report.shards.map((s) => <Meter key={s.n} label={`Storage ${s.n}${s === filling ? ' (in use now)' : ''}`} value={s.bytes} max={D1_DB_LIMIT_BYTES} detail={`${formatBytes(s.bytes)}, ${s.files} ${s.files === 1 ? 'file' : 'files'}`} />)}
-          <p className="muted">New files move on to the next database at {formatBytes(SHARD_SOFT_CAP_BYTES)}, before the 500 MB limit.</p>
+          {bucket && <Meter label={bucket.enabled ? 'R2 (in use now)' : 'R2 (off for new files)'} value={bucket.bytes} max={R2_CAP_BYTES} detail={`${formatBytes(bucket.bytes)} of 9.5 GB, ${bucket.files} ${bucket.files === 1 ? 'file' : 'files'}`} />}
+          {shards.map((s) => <Meter key={s.n} label={`Storage ${s.n}${s === filling ? ' (in use now)' : ''}`} value={s.bytes} max={D1_DB_LIMIT_BYTES} detail={`${formatBytes(s.bytes)}, ${s.files} ${s.files === 1 ? 'file' : 'files'}`} />)}
+          <p className="muted">{bucket?.enabled ? 'R2 is free up to 10 GB. New files stop going there at 9.5 GB and use the databases instead.' : `New files move on to the next database at ${formatBytes(SHARD_SOFT_CAP_BYTES)}, before the 500 MB limit.`}</p>
         </>
       )}
       <h3>Database use today, from this device</h3>

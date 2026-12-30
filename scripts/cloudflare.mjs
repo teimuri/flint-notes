@@ -12,7 +12,14 @@ const WRANGLER = process.env.FLINT_WRANGLER ?? 'node_modules/wrangler/bin/wrangl
 const IDS = process.env.FLINT_IDS ?? 'cloudflare-ids.json';
 export const readIds = () => (existsSync(IDS) ? JSON.parse(readFileSync(IDS, 'utf8')) : null);
 export const isSetUp = () => readIds() !== null;
-export const writeIds = (databases, account) => writeFileSync(IDS, `${JSON.stringify({ account, databases }, null, 2)}\n`, { mode: 0o600 });
+export function writeIds(databases, account) {
+  const old = readIds();
+  const bucket = old?.account === account ? old.bucket : undefined;
+  writeFileSync(IDS, `${JSON.stringify({ account, databases, bucket }, null, 2)}\n`, { mode: 0o600 });
+}
+/** The R2 bucket for attachments. Optional, because R2 has to be switched on for an account and asks for a payment card. */
+export const BUCKET = 'flint-files';
+const setBucket = (bucket) => writeFileSync(IDS, `${JSON.stringify({ ...readIds(), bucket }, null, 2)}\n`, { mode: 0o600 });
 export const DATABASES = ['flint-main', ...Array.from({ length: 9 }, (_, i) => `flint-files-${i + 1}`)];
 
 const color = (n) => (text) => (process.stdout.isTTY ? `\u001b[${n}m${text}\u001b[0m` : text);
@@ -30,6 +37,10 @@ function configArgs() {
     const at = new RegExp(`("database_name":\\s*"${name}",\\s*"database_id":\\s*")[^"]*(")`);
     if (!at.test(text)) stop(`wrangler.jsonc has no entry for ${name}. Restore the original file and try again.`);
     text = text.replace(at, `$1${id}$2`);
+  }
+  if (ids.bucket) {
+    if (!text.includes('  "d1_databases": [')) stop('wrangler.jsonc has no list of databases. Restore the original file and try again.');
+    text = text.replace('  "d1_databases": [', `  "r2_buckets": [{ "binding": "FILES", "bucket_name": "${ids.bucket}" }],\n  "d1_databases": [`);
   }
   writeFileSync('wrangler.live.jsonc', text, { mode: 0o600 });
   return ['--config', 'wrangler.live.jsonc'];
@@ -57,6 +68,23 @@ export async function account() {
   const r = await quiet(['whoami', '--json']);
   if (!r.ok) return null;
   try { return parseJson(r.out); } catch { return null; }
+}
+
+/** Creates the bucket if there is none, and connects it from the next publishing on. */
+export async function connectBucket() {
+  const info = () => quiet(['r2', 'bucket', 'info', BUCKET]);
+  if ((await info()).ok) console.log(`  ${BUCKET} already exists`);
+  else {
+    const made = await quiet(['r2', 'bucket', 'create', BUCKET, '--update-config=false']);
+    if (!made.ok && !(await info()).ok) stop(`The R2 bucket could not be created. Switch R2 on in the Cloudflare dashboard first, or answer no to R2.\n${made.all.slice(-800)}`);
+    console.log(`  ${BUCKET} created`);
+  }
+  setBucket(BUCKET);
+}
+/** Where new files go. After migrate(), which makes the table. */
+export async function useBucket(on) {
+  const r = await quiet(['d1', 'execute', 'flint-main', '--remote', '--yes', '--command', `UPDATE bucket SET enabled = ${on ? 1 : 0}`]);
+  if (!r.ok) stop(`The choice of storage could not be saved. It is safe to run this again.\n${r.all.slice(-600)}`);
 }
 
 export async function migrate() {

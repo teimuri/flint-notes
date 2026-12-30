@@ -8,9 +8,9 @@ export const RECOVERY_AUTH = 'r'.repeat(43);
 export const WRAPPED = 'w'.repeat(80);
 export const RECOVERY_WRAPPED = 'x'.repeat(80);
 
-export async function startServer(secrets: Record<string, string> = { SETUP_TOKEN: 'code' }) {
+export async function startServer(secrets: Record<string, string> = { SETUP_TOKEN: 'code' }, configPath = './wrangler.jsonc') {
   mkdirSync('dist', { recursive: true });
-  const server = createTestHarness({ workers: [{ configPath: './wrangler.jsonc', secrets }] });
+  const server = createTestHarness({ workers: [{ configPath, secrets }] });
   await server.listen();
   const worker = server.getWorker<any>();
   await worker.applyD1Migrations('DB_MAIN');

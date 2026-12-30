@@ -2,7 +2,7 @@
 
 A private Markdown knowledge base for one person. It lives in your own free Cloudflare account, and everything you write is encrypted on your device before it is sent.
 
-This repository holds the server and the web version. The Mac and Android apps use the same code for their interface, but are not published here.
+This repository holds the server and the web version. The Mac and Android apps use the same code for their interface, but are not published here. If you use Obsidian, the plugin in [obsidian-plugin](obsidian-plugin) creates the server and keeps your vault in sync with it.
 
 ## Set it up
 
@@ -100,9 +100,12 @@ Templates from Obsidian keep working for these uses: Flint translates the common
 | Database | Holds | Limit |
 | --- | --- | --- |
 | `flint-main` | Encrypted notes, settings, Trash, list of attachments | 500 MB |
-| `flint-files-1` to `-9` | Encrypted images and PDFs, in 768 KB pieces | 500 MB each |
+| `flint-files-1` to `-9` | Encrypted files, in 768 KB pieces | 500 MB each |
+| R2 bucket `flint-files`, if you choose it | Encrypted files, in 4 MB pieces | 9.5 GB |
 
-New files move to the next database at 450 MB. One file can be up to 100 MB. Settings > Storage shows how full each database is.
+**R2 is optional.** It is faster and holds more, but it must be switched on in your Cloudflare account, which asks for a payment card. The setup asks whether to use it. Later, `npm run storage on` and `npm run storage off` change where new files go. Files that are already stored stay where they are and keep working. R2 is free up to 10 GB. At 9.5 GB, new files go to the databases instead.
+
+Without R2, new files move to the next database at 450 MB. One file can be up to 100 MB. Settings > Storage shows how full each database is.
 
 Cloudflare's free plan allows 5 million rows read and 100,000 rows written per day. Saving a note writes a few rows, and only changed notes are downloaded. If you ever reach a daily limit, edits stay encrypted on your device and are sent after the limit resets at midnight UTC.
 

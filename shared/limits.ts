@@ -14,6 +14,18 @@ export const CHUNK_BYTES = 768 * 1024;
 /** Version byte + IV + GCM tag added to every encrypted chunk. */
 export const CHUNK_OVERHEAD = 1 + 12 + 16;
 
+/** The same for files in R2, which takes them as they are. Small enough for three at once on a slow connection. */
+export const R2_PIECE_BYTES = 4 * 1024 * 1024;
+
+/** R2 is free up to 10 GB and then costs money, so new files stop going there a little earlier. */
+export const R2_CAP_BYTES = 9_500_000_000;
+
+/** In how many pieces a file is stored, and how large they are together once encrypted. */
+export function piecesOf(size: number, pieceBytes: number): { chunks: number; sealed: number } {
+  const chunks = Math.ceil(size / pieceBytes);
+  return { chunks, sealed: size + chunks * CHUNK_OVERHEAD };
+}
+
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 export const CHUNK_KEY_STRIDE = 10_000;

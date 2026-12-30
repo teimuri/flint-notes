@@ -5,6 +5,8 @@ export interface Env {
   ASSETS: Fetcher;
   DB_MAIN: D1Database;
   LIVE: DurableObjectNamespace<Live>;
+  /** R2, for attachments. Without it they go to the storage databases. */
+  FILES?: R2Bucket;
   /** One-time code that lets the owner, and nobody else, create the vault. Set by `npm run setup`. */
   SETUP_TOKEN?: string;
   /** Extra origins allowed to call the API, for native app shells. */

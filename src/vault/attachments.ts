@@ -1,6 +1,6 @@
 /** Attachment pipeline: compress -> split -> encrypt -> upload, and the reverse on demand. */
 import { create } from 'zustand';
-import { CHUNK_BYTES, CHUNK_OVERHEAD, MAX_FILE_BYTES } from '@shared/limits';
+import { CHUNK_BYTES, MAX_FILE_BYTES } from '@shared/limits';
 import { ApiError, api } from '../lib/api';
 import { concat } from '../lib/bytes';
 import { decryptChunk, encryptChunk, importFileKey, newFileKey } from '../lib/crypto';
@@ -90,15 +90,15 @@ async function withRetry<T>(work: () => Promise<T>): Promise<T> {
 export async function storeFile(p: Prepared, folder: string | null, onProgress?: (done: number) => void, id: string = crypto.randomUUID()): Promise<Attachment> {
   if (p.blob.size > MAX_FILE_BYTES) throw new Error(`"${p.name}" is larger than ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB.`);
   if (!p.blob.size) throw new Error(`"${p.name}" is empty.`);
-  const total = Math.ceil(p.blob.size / CHUNK_BYTES);
   const secret = newFileKey();
   const key = await importFileKey(secret);
-  const { blob } = await withRetry(() => api.createBlob(p.blob.size + total * CHUNK_OVERHEAD, total));
+  const { blob, pieceBytes = CHUNK_BYTES } = await withRetry(() => api.createBlob(p.blob.size));
+  const total = Math.ceil(p.blob.size / pieceBytes);
   let next = 0;
   let done = 0;
   const worker = async () => {
     for (let i = next++; i < total; i = next++) {
-      const plain = new Uint8Array(await p.blob.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES).arrayBuffer());
+      const plain = new Uint8Array(await p.blob.slice(i * pieceBytes, (i + 1) * pieceBytes).arrayBuffer());
       const sealed = await encryptChunk(key, plain, i, total);
       await withRetry(() => api.putChunk(blob, i, sealed));
       onProgress?.(++done / total);
