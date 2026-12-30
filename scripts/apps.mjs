@@ -72,7 +72,7 @@ export function addServer(outDir) {
 export function describeServer(files, headers) {
   const c = readConfig();
   return {
-    version, name: c.name, compatibilityDate: c.compatibility_date, compatibilityFlags: c.compatibility_flags, vars: c.vars, crons: c.triggers.crons,
+    version, name: c.name, codes: true, compatibilityDate: c.compatibility_date, compatibilityFlags: c.compatibility_flags, vars: c.vars, crons: c.triggers.crons,
     classes: c.durable_objects.bindings.map((b) => ({ binding: b.name, className: b.class_name })), classMigrations: c.migrations,
     databases: c.d1_databases.map((d) => ({
       name: d.database_name, binding: d.binding,

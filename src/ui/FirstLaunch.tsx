@@ -99,7 +99,7 @@ export function Welcome({ returning }: { returning: boolean }) {
       </Card>
     );
     case 'found': {
-      const host = vaultHost(NAME, found!.subdomain!);
+      const host = found!.host ?? vaultHost(NAME, found!.subdomain!);
       return (
         <Card title="You already have a vault">
           <p>This Cloudflare account has a Flint vault at <b>{host}</b>. Open it with the Master Password you chose there.</p>

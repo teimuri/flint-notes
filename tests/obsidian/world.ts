@@ -157,7 +157,7 @@ export class FakeCloud {
     for (const row of this.rows.values()) {
       if (row.deleted || row.id === 'config') continue;
       const item = { ...(await decryptItem<Item>(vaultKey, row.id, row.data)), id: row.id, rev: row.rev, trashedAt: row.trashedAt } as Item;
-      if (row.trashedAt === null) items.set(row.id, item); else trash.push(await textOf(item));
+      if (row.trashedAt === null) items.set(row.id, item); else trash.push(await textOf(item).catch(() => 'damaged'));
     }
     const index = new VaultIndex(items);
     for (const e of [...index.notes, ...index.files]) contents[index.path(e.id) + (e.kind === 'note' ? '.md' : '')] = await textOf(e);

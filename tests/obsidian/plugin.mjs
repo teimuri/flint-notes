@@ -130,6 +130,37 @@ try {
     await mac.getByRole('button', { name: 'No, bring them back' }).click();
     await until(async () => (await files(mac))['Many/3.md'] === 'number 3', 'they come back');
   });
+  /** Overwrites an entry on the server with something nobody can read. With `mark`, as a device does that found it damaged. */
+  const spoil = (page, path, mark) => page.evaluate(async ([p, m]) => {
+    const e = window.plugin.runner.engine;
+    const b = [...e.bases.values()].find((x) => x.path === p); const r = e.remotes.get(b.id);
+    const [result] = await e.o.server.save([{ id: b.id, base: r.rev, data: m ? `damaged:${r.rev}:AAAA` : 'AAAA', trashedAt: null, blob: null }]);
+    if (!result.ok) throw new Error('It was not overwritten');
+    return result.rev;
+  }, [path, mark]);
+  await test('a damaged note is repaired by the device that has it exactly', async () => {
+    await does(mac, 'write', 'Notes/Repair.md', 'worth keeping');
+    await until(async () => (await files(phone))['Notes/Repair.md'] === 'worth keeping', 'it arrives');
+    const at = await spoil(phone, 'Notes/Repair.md', true);
+    await until(() => phone.evaluate((spoiled) => { const e = window.plugin.runner.engine; const b = [...e.bases.values()].find((x) => x.path === 'Notes/Repair.md'); const r = e.remotes.get(b.id); return r.rev > spoiled && !r.meta.damaged && e.problems.size === 0; }, at), 'it is repaired');
+    assert.equal((await files(phone))['Notes/Repair.md'], 'worth keeping');
+    assert.equal((await files(mac))['Notes/Repair.md'], 'worth keeping');
+  });
+  await test('otherwise it asks, and uses the copy on this device', async () => {
+    await mac.evaluate(() => { window.plugin.runner.engine.repairWait = 0; });
+    await spoil(phone, 'Notes/Repair.md', false);
+    await mac.getByRole('heading', { name: 'A file is damaged on the server' }).waitFor({ timeout: 20_000 });
+    await mac.screenshot({ path: `${OUT}/plugin-damage.png`, fullPage: true });
+    assert.equal((await files(mac))['Notes/Repair.md'], 'worth keeping');
+    await mac.getByRole('button', { name: 'Decide later' }).click();
+    await does(mac, 'settings');
+    await mac.getByText('Damaged on the server', { exact: true }).waitFor();
+    await mac.getByRole('button', { name: 'Use the copy on this device' }).click();
+    await until(async () => (await status(mac)) === 'Flint: synced', 'nothing needs attention any more');
+    await until(async () => (await status(phone)) === 'Flint: synced', 'nor on the phone');
+    await openNote(web, 'Repair');
+    await web.getByText('worth keeping').first().waitFor();
+  });
   await test('pause, the recovery folder and disconnecting work', async () => {
     await does(mac, 'settings');
     await until(async () => (await status(mac)) === 'Flint: synced', 'it is synced');
@@ -156,7 +187,8 @@ try {
     assert.ok(requests.count - before <= 2, `${requests.count - before} requests in 12 seconds`);
   });
   await test('nothing went wrong in the background, and the password and key are not in the vault', async () => {
-    for (const p of [web, mac, phone]) assert.deepEqual(p.problems, []);
+    // The website says so when it cannot read an entry, and two were damaged on purpose.
+    for (const p of [web, mac, phone]) assert.deepEqual(p.problems.filter((t) => p !== web || !/^console: Could not decrypt item/.test(t)), []);
     const seen = await phone.evaluate(() => (localStorage.getItem('disk') ?? '') + (localStorage.getItem('data.json') ?? ''));
     assert.ok(!seen.includes(PASSWORD) && !seen.includes('auth'));
   });

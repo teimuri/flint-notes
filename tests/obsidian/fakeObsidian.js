@@ -100,6 +100,7 @@
     addStatusBarItem() { const e = el('div', 'status'); document.body.append(e); return e; }
     addCommand(c) { this.commands[c.id] = c.callback; }
     addSettingTab(t) { this.tab = t; }
+    registerObsidianProtocolHandler(action, f) { this.links = { ...this.links, [action]: f }; }
   }
   class PluginSettingTab { constructor(a) { this.app = a; this.containerEl = el('div', 'settings'); } hide() {} }
   class Modal {

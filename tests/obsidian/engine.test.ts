@@ -42,10 +42,16 @@ describe('damage on the server', () => {
     const row = rowOf('Notes/Plan.md');
     const good = row.data;
     row.data = flip(good);
-    await both();
+    tick(); await phone.sync(null);
     expect(phone.disk.text('Notes/Plan.md')).toBe('the plan');
     expect(phone.engine.problems.get('Notes/Plan.md')).toMatch(/damaged.*left as it is/);
     expect(cloud.rows.get(row.id)!.trashedAt).toBeNull();
+    // The device that wrote it puts exactly that version back.
+    tick(); await mac.sync(null);
+    expect(cloud.rows.get(row.id)!.data).toBe(good);
+    tick(); await phone.sync(null);
+    expect(phone.disk.text('Notes/Plan.md')).toBe('a better plan');
+    expect([phone.engine.problems.size, phone.engine.damage.size]).toEqual([0, 0]);
     // Everything else goes on.
     mac.disk.set('Notes/Other.md', 'still syncing'); await both();
     expect(phone.disk.text('Notes/Other.md')).toBe('still syncing');
@@ -82,12 +88,19 @@ describe('damage on the server', () => {
       const part = chunks.get(1)!;
       if (how === 'missing') chunks.delete(1); else chunks.set(1, how === 'cut short' ? part.slice(0, 1000) : part.map((v, i) => (i === 500 ? v ^ 1 : v)));
     }
-    await both();
+    tick(); await phone.sync(null);
     expect(phone.disk.text('Files/photo.png')).toBe(old);
     expect(phone.disk.get('Files/new.png')).toBeUndefined();
     expect(phone.engine.problems.size).toBe(2);
     expect(mac.disk.text('Files/new.png')).toBe('z'.repeat(1_000_000));
     expect((await mac.disk.list()).length).toBe(6);
+    // The device that still has the files uploads them again, without being asked.
+    await both(); await both();
+    expect(phone.disk.contents()).toEqual(mac.disk.contents());
+    expect(phone.disk.text('Files/new.png')).toBe('z'.repeat(1_000_000));
+    expect([phone.engine.problems.size, mac.engine.problems.size, phone.engine.damage.size]).toEqual([0, 0, 0]);
+    const site = await cloud.website(key);
+    expect(site.contents).toEqual(mac.disk.contents());
   });
 
   it('a server that lost its data, or went back to an older copy, stops the sync and changes nothing here', async () => {
@@ -227,5 +240,144 @@ describe('odd files', () => {
     tick(1000); await careful.sync();
     expect(careful.disk.paths()).toEqual(['Files/', 'Files/photo.png']);
     expect(careful.disk.recovered.map((r) => r.path).sort()).toEqual(['Notes/Other.md', 'Notes/Plan.md']);
+  });
+});
+
+describe('repairing damage', () => {
+  const asked = (d: Device) => [...d.engine.damage.values()];
+  /** The newest version is damaged, and the device that wrote it is gone for good. */
+  const lose = async () => {
+    mac.disk.set('Notes/Plan.md', 'only the mac had this'); tick(); await mac.sync(null);
+    const row = rowOf('Notes/Plan.md'); row.data = flip(row.data);
+    tick(); await phone.sync(null);
+    return row.id;
+  };
+  const third = () => new Device('third', cloud.server(), key);
+
+  it('asks only after the other devices had their time, and waits for the answer', async () => {
+    await lose();
+    expect(asked(phone)).toMatchObject([{ path: 'Notes/Plan.md', kind: 'note', ask: false }]);
+    expect(phone.engine.again).toBeLessThanOrEqual(60_000);
+    tick(70_000); await phone.sync(null);
+    expect(asked(phone)).toMatchObject([{ ask: true }]);
+    expect(asked(phone)[0]!.mine).toBeGreaterThan(0);
+    const { rev } = cloud;
+    for (let i = 0; i < 3; i++) { tick(70_000); await phone.sync(null); }
+    expect(cloud.rev).toBe(rev);
+    expect(phone.disk.text('Notes/Plan.md')).toBe('the plan');
+  });
+
+  it('the copy on this device replaces the damaged one when the person says so', async () => {
+    const id = await lose();
+    phone.start(); tick(70_000); await phone.sync(null);
+    await phone.engine.repair(id, 'mine'); tick(); await phone.sync(null);
+    expect([phone.engine.problems.size, asked(phone).length]).toEqual([0, 0]);
+    expect((await cloud.website(key)).contents['Notes/Plan.md']).toBe('the plan');
+    const other = third(); await other.sync(null);
+    expect(other.disk.contents()).toEqual(phone.disk.contents());
+    // If the lost version turns up after all, it goes to the recovery folder there.
+    tick(); await mac.sync(null);
+    expect(mac.disk.text('Notes/Plan.md')).toBe('the plan');
+    expect(mac.disk.recovered).toContainEqual({ path: 'Notes/Plan.md', text: 'only the mac had this' });
+  });
+
+  it('something edited here meanwhile is what gets used', async () => {
+    const id = await lose();
+    phone.disk.set('Notes/Plan.md', 'edited on the phone'); tick(); await phone.sync(null);
+    await phone.engine.repair(id, 'mine'); await both();
+    expect(mac.disk.text('Notes/Plan.md')).toBe('edited on the phone');
+    expect((await cloud.website(key)).contents['Notes/Plan.md']).toBe('edited on the phone');
+  });
+
+  it('without any copy it can be removed, and a device that has one after all puts it back', async () => {
+    mac.disk.set('Notes/New.md', 'brand new'); tick(); await mac.sync(null);
+    const row = rowOf('Notes/New.md'); row.data = flip(row.data);
+    tick(); await phone.sync(null);
+    expect(asked(phone)).toMatchObject([{ id: row.id, mine: null, unknown: true }]);
+    await phone.engine.repair(row.id, 'mine');
+    await phone.engine.repair(row.id, 'remove'); tick(); await phone.sync(null);
+    expect([cloud.rows.get(row.id)!.trashedAt !== null, phone.engine.problems.size, asked(phone).length]).toEqual([true, 0, 0]);
+    const other = third(); await other.sync(null);
+    expect(other.engine.problems.size).toBe(0);
+    await both();
+    expect(mac.disk.text('Notes/New.md')).toBe('brand new');
+    expect(phone.disk.text('Notes/New.md')).toBe('brand new');
+  });
+
+  it('a file without any copy can be removed, and a device that has one after all puts it back', async () => {
+    mac.disk.set('Files/new.png', 'z'.repeat(1_000_000)); tick(); await mac.sync(null);
+    const { id } = rowOf('Files/new.png');
+    [...cloud.blobs.values()].at(-1)!.delete(0);
+    tick(); await phone.sync(null);
+    expect(asked(phone)).toMatchObject([{ id, path: 'Files/new.png', mine: null, unknown: false }]);
+    await phone.engine.repair(id, 'remove'); tick(); await phone.sync(null);
+    expect([cloud.rows.get(id)!.trashedAt !== null, phone.engine.problems.size]).toEqual([true, 0]);
+    await both(); await both();
+    expect(mac.disk.text('Files/new.png')).toBe('z'.repeat(1_000_000));
+    expect(phone.disk.contents()).toEqual(mac.disk.contents());
+  });
+
+  it('an older file on this device replaces the damaged one when the person says so', async () => {
+    const old = phone.disk.text('Files/photo.png');
+    mac.disk.set('Files/photo.png', 'y'.repeat(2_000_000)); tick(); await mac.sync(null);
+    const { id } = rowOf('Files/photo.png');
+    [...cloud.blobs.values()].at(-1)!.delete(1);
+    tick(); await phone.sync(null);
+    expect(asked(phone)).toMatchObject([{ id, path: 'Files/photo.png' }]);
+    await phone.engine.repair(id, 'mine'); tick(); await phone.sync(null);
+    expect(asked(phone)).toEqual([]);
+    const other = third(); await other.sync(null);
+    expect(other.disk.text('Files/photo.png')).toBe(old);
+  });
+
+  it('a known damaged file is not downloaded over and over', async () => {
+    mac.disk.set('Files/new.png', 'z'.repeat(1_000_000)); tick(); await mac.sync(null);
+    [...cloud.blobs.values()].at(-1)!.delete(0);
+    tick(); await phone.sync(null);
+    let asks = 0; cloud.fail = () => { asks++; return null; };
+    tick(); await phone.sync(null);
+    expect(asks).toBe(1);
+  });
+
+  it('a damaged folder is put back with its name', async () => {
+    mac.disk.moveTo('Notes', 'Papers'); tick(); await mac.sync(null);
+    const row = rowOf('Papers'); row.data = flip(row.data);
+    await both();
+    expect(phone.disk.paths()).toEqual(['Files/', 'Files/photo.png', 'Papers/', 'Papers/Other.md', 'Papers/Plan.md']);
+    expect(phone.engine.problems.size).toBe(0);
+  });
+
+  it('survives lost answers and restarts at any moment', async () => {
+    for (let n = 1; n <= 14; n++) {
+      const how = n % 2 ? 'before' : 'after';
+      mac.disk.set('Notes/Plan.md', `version ${n}`); mac.disk.set('Files/photo.png', `${n}`.repeat(700_000)); tick(); await mac.sync(null);
+      const row = rowOf('Notes/Plan.md'); row.data = flip(row.data);
+      [...cloud.blobs.values()].at(-1)!.delete(0);
+      let left = n; cloud.fail = () => (--left === 0 ? how : null);
+      for (let i = 0; i < 6; i++) for (const d of [phone, mac]) { tick(); try { await d.sync(null); } catch { d.start(); } }
+      cloud.fail = () => null;
+      await both();
+      expect(phone.disk.text('Notes/Plan.md')).toBe(`version ${n}`);
+      expect(phone.disk.contents()).toEqual(mac.disk.contents());
+      expect((await cloud.website(key)).contents).toEqual(mac.disk.contents());
+      expect(phone.engine.problems.size + mac.engine.problems.size).toBe(0);
+    }
+  });
+
+  it('something only damaged on its way here is not touched on the server', async () => {
+    mac.disk.set('Notes/Plan.md', 'fine on the server'); tick(); await mac.sync(null);
+    const { rev } = cloud;
+    const server = cloud.server(); let first = true;
+    const tab = new Device('tablet', { ...server, changes: async (since) => { const page = await server.changes(since); if (first) { first = false; for (const i of page.items) i.data = i.id === rowOf('Notes/Plan.md').id ? flip(i.data) : i.data; } return page; } }, key);
+    await tab.sync(null);
+    expect(tab.disk.text('Notes/Plan.md')).toBe('fine on the server');
+    expect(cloud.rev).toBe(rev);
+  });
+
+  it('with a key that opens nothing, nothing is marked', async () => {
+    const { rev } = cloud;
+    const stranger = new Device('stranger', cloud.server(), await importVaultKey(newVaultKey()));
+    await stranger.sync(null);
+    expect(cloud.rev).toBe(rev);
   });
 });

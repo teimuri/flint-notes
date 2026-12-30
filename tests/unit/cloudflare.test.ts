@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { AddressTaken, Cloudflare, type Package, type Transport, keyPage, readAddress, suggestSubdomain, validSubdomain } from '../../src/lib/cloudflare';
+import { AddressTaken, Cloudflare, type Package, type Transport, keyPage, readAddress, sameOwner, suggestSubdomain, validSubdomain } from '../../src/lib/cloudflare';
 import { describeServer } from '../../scripts/apps.mjs';
 import { FakeCloudflare, KEY } from '../fakeCloudflare.mjs';
 
@@ -43,10 +43,10 @@ describe('building a server in a Cloudflare account', () => {
   it('creates everything in an empty account', async () => {
     const fake = new FakeCloudflare(); const { cloudflare } = open(fake);
     expect(await cloudflare.accounts()).toEqual([{ id: ACCOUNT, name: "Friend's Account" }]);
-    expect(await cloudflare.look(ACCOUNT)).toEqual({ subdomain: null, vault: null, others: 0 });
+    expect(await cloudflare.look(ACCOUNT)).toEqual({ subdomain: null, host: null, vault: null, others: 0 });
     const steps: string[] = [];
     const made = await cloudflare.build(ACCOUNT, 'sara', (s, n, t) => steps.push(`${s} ${n}/${t}`));
-    expect(made.url).toBe('https://flint-notes.sara.workers.dev');
+    expect(made.url).toMatch(/^https:\/\/flint-notes-[a-hj-km-np-z2-9]{10}\.sara\.workers\.dev$/);
     expect(made.freshAddress).toBe(true);
     complete(fake);
     expect(made.code).toMatch(/^[0-9a-f]{48}$/);
@@ -115,7 +115,7 @@ describe('building a server in a Cloudflare account', () => {
     const fake = new FakeCloudflare();
     const first = await open(fake).cloudflare.build(ACCOUNT, 'sara', () => {});
     addVault(fake);
-    expect(await open(fake).cloudflare.look(ACCOUNT)).toEqual({ subdomain: 'sara', vault: 'v', others: 0 });
+    expect(await open(fake).cloudflare.look(ACCOUNT)).toEqual({ subdomain: 'sara', host: first.url.slice(8), vault: 'v', others: 0 });
     const again = await open(fake).cloudflare.build(ACCOUNT, 'ignored', () => {});
     expect(again).toEqual({ url: first.url, code: null, freshAddress: false });
     complete(fake);
@@ -147,6 +147,82 @@ describe('building a server in a Cloudflare account', () => {
     }
   });
 
+  /** A server from before names had a code, in use and with R2. */
+  const older = async () => {
+    const fake = new FakeCloudflare(); fake.r2 = [];
+    const { codes: _codes, ...before } = pack;
+    const via: Transport = { send: (r) => fake.handle({ method: r.method, path: r.path, authorization: `Bearer ${r.token}`, type: r.type, body: Buffer.from(r.body ?? '', 'utf8') }), file: async (p) => bytes(p), wait: async () => {} };
+    const made = await new Cloudflare(KEY, before, via).build(ACCOUNT, 'sara', () => {}, true);
+    addVault(fake);
+    return { fake, old: made.url };
+  };
+  const names = (fake: FakeCloudflare) => [...fake.scripts.keys()];
+
+  it('an update stays at the address in use, whatever it is called', async () => {
+    const { fake, old } = await older();
+    expect(old).toBe('https://flint-notes.sara.workers.dev');
+    expect((await open(fake).cloudflare.build(ACCOUNT, '', () => {}, undefined, old)).url).toBe(old);
+    const name = open(fake).cloudflare.nextName();
+    const url = await open(fake).cloudflare.move(ACCOUNT, name, () => {});
+    // While there are two, the address says which one is meant.
+    for (const at of [old, url]) {
+      expect(await open(fake).cloudflare.look(ACCOUNT, at)).toMatchObject({ host: at.slice(8), vault: 'v' });
+      expect((await open(fake).cloudflare.build(ACCOUNT, '', () => {}, undefined, at)).url).toBe(at);
+    }
+    await open(fake).cloudflare.retire(ACCOUNT, name);
+    expect((await open(fake).cloudflare.build(ACCOUNT, '', () => {})).url).toBe(url);
+    expect(names(fake)).toEqual([name]);
+  });
+
+  it('moves to a new address with the same data and R2, and the old one goes last', async () => {
+    const { fake, old } = await older();
+    const ids = fake.databases.map((d) => d.uuid);
+    const name = open(fake).cloudflare.nextName();
+    const url = await open(fake).cloudflare.move(ACCOUNT, name, () => {});
+    expect(url).toBe(`https://${name}.sara.workers.dev`);
+    expect(names(fake)).toEqual([old.slice(8).split('.')[0], name]);
+    const [was, is] = [...fake.scripts.values()].map((x) => (x as { metadata: { bindings: { type: string }[] } }).metadata.bindings.filter((b) => ['d1', 'r2_bucket'].includes(b.type)));
+    expect(is).toEqual(was);
+    expect(fake.databases.map((d) => d.uuid)).toEqual(ids);
+    // Something of the person's own with a similar name, and a Flint server with other databases, are left alone.
+    fake.scripts.set('flint-notes-blog', { metadata: { bindings: [] } });
+    await open(fake).cloudflare.retire(ACCOUNT, name);
+    expect(names(fake)).toEqual([name, 'flint-notes-blog']);
+    expect(fake.db('flint-main')!.sql.prepare('SELECT vault_id FROM vault').all()).toEqual([{ vault_id: 'v' }]);
+    // And once more, from a name with a code to the next.
+    const next = open(fake).cloudflare.nextName();
+    await open(fake).cloudflare.move(ACCOUNT, next, () => {}); await open(fake).cloudflare.retire(ACCOUNT, next);
+    expect(names(fake)).toEqual(['flint-notes-blog', next]);
+  });
+
+  it('never removes anything unless the new server is there', async () => {
+    const { fake } = await older();
+    await expect(open(fake).cloudflare.retire(ACCOUNT, open(fake).cloudflare.nextName())).rejects.toThrow('old address was kept');
+    expect(names(fake)).toEqual(['flint-notes']);
+  });
+
+  it('a move that is cut off anywhere leaves the old address working, and can be finished', async () => {
+    const count = async () => { const { fake } = await older(); const c = open(fake); const n = c.cloudflare.nextName(); await c.cloudflare.move(ACCOUNT, n, () => {}); await c.cloudflare.retire(ACCOUNT, n); return c.count(); };
+    const total = await count();
+    for (const how of ['lost', 'unanswered'] as const) for (let cut = 1; cut <= total; cut++) {
+      const { fake } = await older();
+      const broken = open(fake, (n) => (how === 'lost' ? (n >= cut ? how : null) : n === cut ? how : null)).cloudflare;
+      const name = broken.nextName();
+      const go = async (c: Cloudflare) => { await c.move(ACCOUNT, name, () => {}); await c.retire(ACCOUNT, name); };
+      await go(broken).catch(() => {});
+      expect(names(fake).length).toBeGreaterThan(0);
+      if (!names(fake).includes(name)) expect(names(fake)).toEqual(['flint-notes']);
+      await go(open(fake).cloudflare);
+      expect(names(fake)).toEqual([name]);
+    }
+  });
+
+  it('knows which addresses belong to the same account', () => {
+    expect(sameOwner('https://flint-notes.sara.workers.dev', 'https://flint-notes-abcdefghjk.sara.workers.dev')).toBe(true);
+    for (const other of ['https://flint-notes.mallory.workers.dev', 'http://flint-notes.sara.workers.dev', 'https://sara.workers.dev', 'https://x.sara.workers.dev.evil.com', 'https://a.b.sara.workers.dev', 'https://sara.workers.dev@evil.com', 'nonsense']) expect(sameOwner('https://flint-notes.sara.workers.dev', other)).toBe(false);
+    expect(sameOwner('https://notes.example.com', 'https://notes.example.com')).toBe(false);
+  });
+
   it('says in plain words what is wrong', async () => {
     const build = (set: (f: FakeCloudflare) => void, key?: string) => { const f = new FakeCloudflare(); set(f); return open(f, undefined, key).cloudflare; };
     for (const key of ['cut-off-key-0123456789', 'a-key-that-was-deleted-0123456789-0123456789-0123456789']) await expect(build(() => {}, key).accounts()).rejects.toThrow("doesn't recognise this key");
@@ -160,7 +236,7 @@ describe('building a server in a Cloudflare account', () => {
 
   it('notices other databases, and a program of the same name that is not Flint', async () => {
     const busy = new FakeCloudflare(); busy.addDatabase('shop'); busy.addDatabase('blog');
-    expect(await open(busy).cloudflare.look(ACCOUNT)).toEqual({ subdomain: null, vault: null, others: 2 });
+    expect(await open(busy).cloudflare.look(ACCOUNT)).toEqual({ subdomain: null, host: null, vault: null, others: 2 });
     const other = new FakeCloudflare(); (other as unknown as { script: object }).script = { tag: undefined, classes: new Set() };
     await expect(open(other).cloudflare.look(ACCOUNT)).rejects.toThrow('did not make');
   });

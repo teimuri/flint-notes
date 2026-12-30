@@ -93,12 +93,13 @@ function UpdateDialog({ offer, onDone }: { offer: Offer; onDone: () => void }) {
   const updateServer = async (key: string, { pack, file }: Opened) => {
     const cloudflare = new Cloudflare(key, pack, { ...appTransport, file });
     const status = await api.status();
+    const here = apiBase() || location.origin;
     const mine = status.initialized ? status.vaultId : '';
     try {
       for (const account of await cloudflare.accounts()) {
-        const found = await cloudflare.look(account.id);
+        const found = await cloudflare.look(account.id, here);
         if (!found.subdomain || found.vault !== mine) continue;
-        await cloudflare.build(account.id, found.subdomain, (s, n, total) => setStep({ step: s, done: n, total }));
+        await cloudflare.build(account.id, found.subdomain, (s, n, total) => setStep({ step: s, done: n, total }), undefined, here);
         if (saved || keep) updateSettings({ cloudflareKey: key });
         setServerDone(true); setStep(null);
         return;

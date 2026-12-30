@@ -34,7 +34,7 @@ const yes = (result, status = 200) => ({ status, body: JSON.stringify({ success:
 
 export class FakeCloudflare {
   accounts = [{ id: 'a'.repeat(32), name: "Friend's Account" }];
-  subdomain = null; taken = new Set(['taken']); databases = []; script = null; schedules = null; onAddress = false;
+  subdomain = null; taken = new Set(['taken']); databases = []; scripts = new Map(); schedules = null; onAddress = false;
   stored = new Map(); sessions = new Map(); log = []; limit = 10; emailConfirmed = true; permissions = ['d1', 'workers']; n = 0;
   /** Names of the buckets in R2. Nothing while R2 is not switched on. */
   r2 = null;
@@ -42,6 +42,11 @@ export class FakeCloudflare {
   onStart = null;
   /** Once the server runs, questions about its data go to its own databases. */
   liveSelect = null;
+
+  /** The server that was sent last. */
+  get script() { return [...this.scripts.values()].at(-1) ?? null; }
+  set script(s) { this.scripts.clear(); if (s) this.scripts.set('flint-notes', s); }
+  get name() { return [...this.scripts.keys()].at(-1); }
 
   addDatabase(name) { const d = { uuid: `db-${++this.n}`, name, sql: new DatabaseSync(':memory:'), ran: [] }; this.databases.push(d); return d; }
   db(name) { return this.databases.find((d) => d.name === name); }
@@ -103,15 +108,21 @@ export class FakeCloudflare {
       if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)) return no(400, 10033, 'Invalid subdomain');
       this.subdomain = subdomain; return yes({ subdomain });
     }
-    if (at === 'workers/services/flint-notes' && method === 'GET') return this.script ? yes({ id: 'flint-notes', default_environment: { script: { id: 'flint-notes', ...(this.script.tag ? { migration_tag: this.script.tag } : {}) } } }) : no(404, 10090, 'workers.api.error.service_not_found');
-    if (at === 'workers/scripts/flint-notes/assets-upload-session' && method === 'POST') return this.openSession(json().manifest);
-    if (at === 'workers/scripts/flint-notes' && method === 'PUT') return this.accept(type, body);
-    if (at === 'workers/scripts/flint-notes/subdomain' && method === 'POST') {
-      if (!this.script || !this.subdomain) return no(404, 10007, 'This Worker does not exist on your account');
+    if (at === 'workers/scripts' && method === 'GET') return yes([...this.scripts].map(([id, x]) => ({ id, migration_tag: x.tag, created_on: '2026-01-01T00:00:00Z' })));
+    const service = /^workers\/services\/([a-z0-9_-]+)$/.exec(at)?.[1];
+    if (service && method === 'GET') { const x = this.scripts.get(service); return x ? yes({ id: service, default_environment: { script: { id: service, ...(x.tag ? { migration_tag: x.tag } : {}) } } }) : no(404, 10090, 'workers.api.error.service_not_found'); }
+    const [, name, what = ''] = /^workers\/scripts\/([a-z0-9_][a-z0-9_-]*)(?:\/(.+))?$/.exec(at) ?? [];
+    if (name && what === 'assets-upload-session' && method === 'POST') return this.openSession(json().manifest);
+    if (name && !what && method === 'PUT') return this.accept(name, type, body);
+    if (name && !this.scripts.has(name)) return no(404, 10007, 'This Worker does not exist on your account');
+    if (name && !what && method === 'DELETE') { this.scripts.delete(name); return yes(null); }
+    if (name && what === 'bindings' && method === 'GET') return yes(this.scripts.get(name).metadata.bindings.map(({ text: _secret, ...b }) => b));
+    if (name && what === 'subdomain' && method === 'POST') {
+      if (!this.subdomain) return no(404, 10007, 'This account does not have a subdomain');
       this.onAddress = json().enabled; await this.onStart?.(this);
       return yes({ enabled: true, previews_enabled: false });
     }
-    if (at === 'workers/scripts/flint-notes/schedules' && method === 'PUT') { this.schedules = json(); return Array.isArray(this.schedules) ? yes({ schedules: this.schedules }) : no(400, 10026, 'Could not parse request body'); }
+    if (name && what === 'schedules' && method === 'PUT') { this.schedules = json(); return Array.isArray(this.schedules) ? yes({ schedules: this.schedules }) : no(400, 10026, 'Could not parse request body'); }
     return no(404, 7003, `No route for ${method} ${url.pathname}`);
   }
 
@@ -140,26 +151,27 @@ export class FakeCloudflare {
     return session.waiting.size ? yes({}, 202) : yes({ jwt: `receipt-${token}` }, 201);
   }
   /** Takes in the server program, checking what refers to what. */
-  accept(type, body) {
+  accept(name, type, body) {
+    const old = this.scripts.get(name);
     const form = readForm(type, body); const meta = form?.find((p) => p.name === 'metadata');
     if (!meta) return no(400, 10021, 'Missing metadata');
     const m = JSON.parse(meta.body.toString('utf8')); const main = form.find((p) => p.name === m.main_module);
     if (!main || main.type !== 'application/javascript+module' || !main.filename) return no(400, 10021, 'No such module');
     const session = this.sessions.get(m.assets?.jwt?.replace(/^receipt-/, ''));
     if (!session || session.waiting.size || !m.assets.jwt.startsWith('receipt-')) return no(400, 10305, 'The asset upload is not complete');
-    const tag = this.script?.tag; const steps = m.migrations?.steps ?? [];
+    const tag = old?.tag; const steps = m.migrations?.steps ?? [];
     if (m.migrations && (m.migrations.old_tag ?? undefined) !== tag) return no(412, 10079, `Migration tag mismatch: expected ${tag}`);
-    const classes = new Set([...(this.script?.classes ?? []), ...steps.flatMap((s) => s.new_sqlite_classes ?? [])]);
-    if (steps.some((s) => s.new_sqlite_classes?.some((c) => this.script?.classes.has(c)))) return no(400, 10074, 'Class already exists');
+    const classes = new Set([...(old?.classes ?? []), ...steps.flatMap((s) => s.new_sqlite_classes ?? [])]);
+    if (steps.some((s) => s.new_sqlite_classes?.some((c) => old?.classes.has(c)))) return no(400, 10074, 'Class already exists');
     for (const b of m.bindings) {
       if (b.type === 'd1' && !this.databases.some((d) => d.uuid === b.id)) return no(400, 10181, `D1 binding '${b.name}' references a database which was not found`);
       if (b.type === 'durable_object_namespace' && !classes.has(b.class_name)) return no(400, 10061, `Class ${b.class_name} does not exist`);
       if (!['d1', 'durable_object_namespace', 'assets', 'plain_text', 'secret_text', 'r2_bucket'].includes(b.type)) return no(400, 10021, `Unknown binding type ${b.type}`);
     }
     // Bindings of these types are carried over from the version before.
-    m.bindings.push(...(this.script?.metadata?.bindings ?? []).filter((b) => b.type === 'r2_bucket' && m.keep_bindings?.includes(b.type) && !m.bindings.some((n) => n.name === b.name)));
-    const secrets = { ...(m.keep_bindings?.includes('secret_text') ? this.script?.secrets : {}), ...Object.fromEntries(m.bindings.filter((b) => b.type === 'secret_text').map((b) => [b.name, b.text])) };
-    this.script = { metadata: m, code: main.body.toString('utf8'), tag: m.migrations?.new_tag ?? tag, classes, secrets, files: session.manifest, uploads: (this.script?.uploads ?? 0) + 1 };
-    return yes({ id: 'flint-notes', startup_time_ms: 5 });
+    m.bindings.push(...(old?.metadata?.bindings ?? []).filter((b) => b.type === 'r2_bucket' && m.keep_bindings?.includes(b.type) && !m.bindings.some((n) => n.name === b.name)));
+    const secrets = { ...(m.keep_bindings?.includes('secret_text') ? old?.secrets : {}), ...Object.fromEntries(m.bindings.filter((b) => b.type === 'secret_text').map((b) => [b.name, b.text])) };
+    this.scripts.set(name, { metadata: m, code: main.body.toString('utf8'), tag: m.migrations?.new_tag ?? tag, classes, secrets, files: session.manifest, uploads: (old?.uploads ?? 0) + 1 });
+    return yes({ id: name, startup_time_ms: 5 });
   }
 }
